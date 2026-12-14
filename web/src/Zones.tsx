@@ -22,6 +22,7 @@ import {
   type BrowsePage,
 } from "./domain.ts";
 import { liveRRset, RecordEditor } from "./RecordEditor.tsx";
+import { TransferKeys } from "./TSIGKeys.tsx";
 export function Zones({
   route,
   identity,
@@ -125,6 +126,7 @@ export function Zones({
             grantsComplete={grantsComplete}
             notify={notify}
           />
+          {identity.operator && <TransferKeys key={zone.id} zoneId={zone.id} />}
         </>
       ) : (
         <Table

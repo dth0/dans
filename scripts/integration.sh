@@ -534,7 +534,7 @@ compose up --detach --no-build dans-a dans-b >/dev/null
 wait_for 'upgraded DANS A readiness' http_is 200 "$a_root/readyz"
 wait_for 'upgraded DANS B readiness' http_is 200 "$b_root/readyz"
 upgraded_schema=$(compose run --rm --no-deps -T -e DANS_OUTPUT=json dans-a db status)
-printf '%s' "$upgraded_schema" | jq -e '.current_version == 3 and .compatible == true' >/dev/null || fail 'target migration ledger is incompatible'
+printf '%s' "$upgraded_schema" | jq -e '.current_version == 4 and .compatible == true' >/dev/null || fail 'target migration ledger is incompatible'
 for token in "$operator_token" "$direct_token" "$group_token"; do
 	cli dans-a "$token" me get >/dev/null
 	cli dans-b "$token" me get >/dev/null
@@ -617,6 +617,87 @@ assert_http 200 "$a_root/api/v1/servers/localhost/zones/$forward_zone_id/metadat
 assert_http 200 "$b_root/api/v1/servers/localhost/zones/$forward_zone_id/metadata/ALLOW-AXFR-FROM" \
 	-H "X-API-Key: $operator_token"
 jq -e '.kind == "ALLOW-AXFR-FROM" and .metadata == ["192.0.2.0/24"]' "$work/http-body" >/dev/null || fail 'PowerDNS metadata PUT body was not preserved'
+
+# Managed TSIG keys through the CLI: signed transfers, the reference guard,
+# keys written through the PowerDNS routes, and secret-free evidence.
+signed_axfr() {
+	dig @127.0.0.1 -p "$dns_port" +time=5 +tries=1 -y "hmac-sha256:$1:$2" "$forward_zone_id" AXFR 2>&1 || true
+}
+tsig_created=$(cli dans-a "$operator_token" tsig-keys create --name tsig-gate --description 'Integration secondary')
+printf '%s' "$tsig_created" | jq -e '.id == "tsig-gate." and .algorithm == "hmac-sha256" and .description == "Integration secondary" and .description_recorded == true' >/dev/null || fail 'DANS TSIG key creation did not record its description'
+tsig_secret=$(printf '%s' "$tsig_created" | jq -er '.secret')
+tsig_other_secret=$(cli dans-b "$operator_token" tsig-keys create --name tsig-unattached --description 'Never attached' | jq -er '.secret')
+unset tsig_created
+[ "$(cli dans-b "$operator_token" tsig-keys reveal TSIG-GATE | jq -er '.secret')" = "$tsig_secret" ] || fail 'TSIG reveal did not return the created secret'
+tsig_attached=$(cli dans-a "$operator_token" zones transfer-keys attach "$forward_zone_id" tsig-gate)
+printf '%s' "$tsig_attached" | jq -e '[.items[] | select(.status == "resolved" and .key_id == "tsig-gate.")] | length == 1' >/dev/null || fail 'transfer-key attach did not list the key'
+signed_axfr tsig-gate "$tsig_secret" | grep -Fq 'XFR size' || fail 'AXFR signed with the attached key was refused'
+tsig_refused=$(signed_axfr tsig-unattached "$tsig_other_secret")
+case "$tsig_refused" in
+	*'XFR size'*) fail 'AXFR signed with an unattached key succeeded' ;;
+	*'Transfer failed'*) ;;
+	*) fail 'AXFR signed with an unattached key was not refused by PowerDNS' ;;
+esac
+unset tsig_refused
+
+expect_cli_error 'referenced TSIG key deletion' 'referenced by zones' dans-b "$operator_token" tsig-keys delete tsig-gate --confirm
+grep -Fq "$forward_zone_id" "$work/cli-err" || fail 'referenced TSIG key refusal did not name the zone'
+cli dans-a "$operator_token" tsig-keys get tsig-gate | jq -e '.status == "described"' >/dev/null || fail 'refused TSIG key deletion changed the key'
+cli dans-a "$operator_token" tsig-keys usage tsig-gate | jq -e --arg zone "$forward_zone_id" '.zones | map(.id) == [$zone]' >/dev/null || fail 'TSIG key usage did not list the attached zone'
+cli dans-b "$operator_token" zones transfer-keys detach "$forward_zone_id" tsig-gate --confirm | jq -e '.items == []' >/dev/null || fail 'transfer-key detach left values behind'
+tsig_refused=$(signed_axfr tsig-gate "$tsig_secret")
+case "$tsig_refused" in
+	*'XFR size'*) fail 'AXFR signed with a detached key succeeded' ;;
+	*'Transfer failed'*) ;;
+	*) fail 'AXFR signed with a detached key was not refused by PowerDNS' ;;
+esac
+unset tsig_refused
+cli dans-a "$operator_token" tsig-keys delete tsig-gate --confirm >/dev/null
+expect_cli_error 'deleted TSIG key lookup' '404' dans-b "$operator_token" tsig-keys get tsig-gate
+cli dans-b "$operator_token" tsig-keys list --name-prefix tsig-gate | jq -e '.items == []' >/dev/null || fail 'deleted TSIG key kept its description'
+cli dans-a "$operator_token" tsig-keys delete tsig-unattached --confirm >/dev/null
+
+# PowerDNS escapes the underscore in the key ID: tsig_gate is listed as tsig=5Fgate.
+tsig_underscore_created=$(cli dans-a "$operator_token" tsig-keys create --name tsig_gate --description 'Underscore secondary')
+tsig_underscore_id=$(printf '%s' "$tsig_underscore_created" | jq -er 'select(.id == "tsig=5Fgate.") | .id') || fail 'DANS TSIG key creation did not report the escaped key ID'
+tsig_underscore_secret=$(printf '%s' "$tsig_underscore_created" | jq -er '.secret')
+unset tsig_underscore_created
+cli dans-b "$operator_token" zones transfer-keys attach "$forward_zone_id" "$tsig_underscore_id" | jq -e --arg id "$tsig_underscore_id" '[.items[] | select(.status == "resolved" and .key_id == $id and .value == "tsig_gate")] | length == 1' >/dev/null || fail 'underscore transfer-key attach did not resolve the key'
+signed_axfr tsig_gate "$tsig_underscore_secret" | grep -Fq 'XFR size' || fail 'AXFR signed with the attached underscore key was refused'
+expect_cli_error 'referenced underscore TSIG key deletion' 'referenced by zones' dans-a "$operator_token" tsig-keys delete "$tsig_underscore_id" --confirm
+grep -Fq "$forward_zone_id" "$work/cli-err" || fail 'referenced underscore TSIG key refusal did not name the zone'
+cli dans-b "$operator_token" zones transfer-keys detach "$forward_zone_id" "$tsig_underscore_id" --confirm | jq -e '.items == []' >/dev/null || fail 'underscore transfer-key detach left values behind'
+cli dans-a "$operator_token" tsig-keys delete "$tsig_underscore_id" --confirm >/dev/null
+expect_cli_error 'deleted underscore TSIG key lookup' '404' dans-b "$operator_token" tsig-keys get tsig_gate
+
+assert_http 201 "$a_root/api/v1/servers/localhost/tsigkeys" \
+	-X POST -H 'Content-Type: application/json' -H "X-API-Key: $operator_token" --data '{"name":"tsig-direct","algorithm":"hmac-sha256"}'
+tsig_direct_secret=$(jq -er '.key' "$work/http-body")
+: >"$work/http-body"
+cli dans-b "$operator_token" tsig-keys list --name-prefix tsig-direct | jq -e '.items | length == 1 and .[0].id == "tsig-direct." and .[0].status == "undescribed" and .[0].description == null' >/dev/null || fail 'PowerDNS-created TSIG key did not list as undescribed'
+cli dans-a "$operator_token" tsig-keys describe tsig-direct --description 'Created through PowerDNS' | jq -e '.status == "described"' >/dev/null || fail 'describing a PowerDNS-created TSIG key failed'
+cli dans-a "$operator_token" zones transfer-keys attach "$forward_zone_id" tsig-direct >/dev/null
+assert_http 204 "$b_root/api/v1/servers/localhost/tsigkeys/tsig-direct." -X DELETE -H "X-API-Key: $operator_token"
+# PowerDNS keeps TSIG-ALLOW-AXFR values after a direct key deletion (task 1.1 spike).
+cli dans-b "$operator_token" zones transfer-keys list "$forward_zone_id" | jq -e '.items | length == 1 and .[0].status == "unresolved" and (.[0].value | ascii_downcase | rtrimstr(".")) == "tsig-direct"' >/dev/null || fail 'direct TSIG key deletion did not leave an unresolved transfer-key value'
+cli dans-a "$operator_token" tsig-keys get tsig-direct | jq -e '.status == "orphaned"' >/dev/null || fail 'directly deleted TSIG key did not list as orphaned'
+cli dans-a "$operator_token" zones transfer-keys detach "$forward_zone_id" tsig-direct --confirm | jq -e '.items == []' >/dev/null || fail 'detaching a deleted TSIG key left values behind'
+cli dans-b "$operator_token" tsig-keys describe tsig-direct --remove --confirm >/dev/null
+
+cli dans-a "$operator_token" audit export >"$work/tsig-audit.ndjson"
+for tsig_action in dans.tsig_key.create dans.tsig_key.reveal dans.zone_transfer_key.attach dans.zone_transfer_key.detach dans.tsig_key.delete dans.tsig_key_description.update dans.tsig_key_description.delete powerdns.tsig_key.create; do
+	jq -se --arg action "$tsig_action" 'any(.[]; .action == $action)' "$work/tsig-audit.ndjson" >/dev/null || fail "audit export lacks $tsig_action"
+done
+compose logs --no-color dans-a dans-b >"$work/tsig-logs"
+for tsig_value in "$tsig_secret" "$tsig_other_secret" "$tsig_underscore_secret" "$tsig_direct_secret"; do
+	if grep -Fq "$tsig_value" "$work/tsig-audit.ndjson"; then
+		fail 'audit export exposed a TSIG secret'
+	fi
+	if grep -Fq "$tsig_value" "$work/tsig-logs"; then
+		fail 'DANS logs exposed a TSIG secret'
+	fi
+done
+rm -f "$work/tsig-audit.ndjson" "$work/tsig-logs"
 
 unbound_zone=$(pdns_cli_data '{"name":"unbound.test.","kind":"Native","nameservers":["ns1.example.test."]}' zones create)
 unbound_zone_id=$(printf '%s' "$unbound_zone" | jq -er '.id')
@@ -930,7 +1011,7 @@ assert_recovery_preflight || exit 1
 finalize_restored_pair
 
 capture_runtime_logs
-for secret in "$operator_token" "$direct_token" "$group_token" "$replacement_token" "$rollback_token" "$rate_reader_token" "$rate_writer_token" dans_v1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA; do
+for secret in "$operator_token" "$direct_token" "$group_token" "$replacement_token" "$rollback_token" "$rate_reader_token" "$rate_writer_token" "$tsig_secret" "$tsig_other_secret" "$tsig_underscore_secret" "$tsig_direct_secret" dans_v1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA; do
 	if grep -Fq "$secret" "$work/runtime.log"; then
 		fail 'runtime logs exposed a credential'
 	fi

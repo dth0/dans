@@ -154,6 +154,18 @@ type OperatorGuard struct {
 	Singleton bool `db:"singleton"`
 }
 
+type TsigKeyDescription struct {
+	ID                  string             `db:"id"`
+	Upstream            string             `db:"upstream"`
+	PowerDNSKeyID       string             `db:"powerdns_key_id"`
+	Name                string             `db:"name"`
+	Description         string             `db:"description"`
+	CreatedByIdentityID string             `db:"created_by_identity_id"`
+	CreatedAt           pgtype.Timestamptz `db:"created_at"`
+	UpdatedByIdentityID string             `db:"updated_by_identity_id"`
+	UpdatedAt           pgtype.Timestamptz `db:"updated_at"`
+}
+
 type ZoneBinding struct {
 	ID                  string             `db:"id"`
 	Generation          int64              `db:"generation"`

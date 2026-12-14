@@ -118,7 +118,7 @@ VALUES (
     sqlc.arg('action'), sqlc.arg('target_kind'), sqlc.arg('target_id'),
     'pending', sqlc.arg('rrset_summary'),
     COALESCE(sqlc.arg('matched_delegation_ids')::uuid[], '{}'::uuid[]),
-    '{}'::jsonb, sqlc.arg('request_digest'), sqlc.arg('deadline_at')
+    sqlc.arg('details'), sqlc.arg('request_digest'), sqlc.arg('deadline_at')
 )
 RETURNING id, occurred_at, event_kind, operation_id, intent_event_id,
           request_id, actor_identity_id, actor_token_id, action, target_kind,
@@ -135,7 +135,7 @@ INSERT INTO audit_events (
 SELECT sqlc.arg('id'), 'dns_outcome', intent.operation_id, intent.id, 'dns_intent',
        intent.request_id, intent.actor_identity_id, intent.actor_token_id,
        intent.action, intent.target_kind, intent.target_id, sqlc.arg('result'),
-       intent.rrset_summary, intent.matched_delegation_ids, '{}'::jsonb,
+       intent.rrset_summary, intent.matched_delegation_ids, intent.details,
        NULLIF(sqlc.arg('response_class')::text, ''), sqlc.narg('response_code')::integer,
        intent.request_digest, NULLIF(sqlc.arg('response_digest')::bytea, ''::bytea)
 FROM audit_events AS intent
@@ -188,7 +188,7 @@ SELECT event_ids.id, 'dns_outcome', intent.operation_id, intent.id, 'dns_intent'
        intent.request_id, intent.actor_identity_id, intent.actor_token_id,
        intent.action, intent.target_kind, intent.target_id, 'unknown',
        intent.rrset_summary, intent.matched_delegation_ids,
-       '{"closed_by":"deadline"}'::jsonb, 'deadline_elapsed', intent.request_digest
+       intent.details || '{"closed_by":"deadline"}'::jsonb, 'deadline_elapsed', intent.request_digest
 FROM numbered AS intent
 JOIN event_ids ON event_ids.position = intent.position
 ON CONFLICT (operation_id) WHERE event_kind = 'dns_outcome' DO NOTHING

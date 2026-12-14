@@ -16,6 +16,7 @@ import { Zones } from "./Zones.tsx";
 import { Administration } from "./Administration.tsx";
 import { Management } from "./Management.tsx";
 import { Bindings } from "./Bindings.tsx";
+import { TSIGKeys } from "./TSIGKeys.tsx";
 const sections: Record<string, string> = {
   zones: "Zones",
   delegations: "Delegations",
@@ -24,6 +25,7 @@ const sections: Record<string, string> = {
   groups: "Groups",
   bindings: "Zone bindings",
   me: "My access",
+  "tsig-keys": "TSIG keys",
 };
 export function App() {
   const [identity, setIdentity] = useState<Identity | null>(null),
@@ -238,6 +240,11 @@ export function App() {
                         href: "#/delegations",
                       },
                       { type: "link" as const, text: "Audit", href: "#/audit" },
+                      {
+                        type: "link" as const,
+                        text: "TSIG keys",
+                        href: "#/tsig-keys",
+                      },
                     ]
                   : []),
               ]}
@@ -247,7 +254,9 @@ export function App() {
             <BreadcrumbGroup
               items={[
                 { text: "DANS", href: "#/zones" },
-                { text: section, href: "#/" + sectionKey },
+                ...(sectionKey === "tsig-keys" && !identity.operator
+                  ? []
+                  : [{ text: section, href: "#/" + sectionKey }]),
               ]}
             />
           }
@@ -285,7 +294,9 @@ export function App() {
                     endSession={endSession}
                   />
                 ) : identity.operator ? (
-                  sectionKey === "bindings" ? (
+                  sectionKey === "tsig-keys" ? (
+                    <TSIGKeys />
+                  ) : sectionKey === "bindings" ? (
                     <Bindings route={route} notify={setNotice} />
                   ) : (
                     <Administration

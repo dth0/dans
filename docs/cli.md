@@ -135,12 +135,14 @@ dans reconcile   ...                         # alias of bindings
 dans audit       list|export
 dans me          get|groups|delegations|tokens|token-create|token-revoke
 dans zones       list|get|create|delete
+dans zones       transfer-keys list|attach|detach
+dans tsig-keys   list|get|create|describe|reveal|usage|delete
 dans rrsets      list|get|apply|replace|add-value|remove-value|delete
 dans health      live|ready
 dans docs
 ```
 
-Create, update, and typed batch commands take `--data FILE`; use `--data -` to read one bounded strict JSON object from stdin. The JSON shape is the corresponding schema in `dans docs`. This is endpoint-specific typed input, not a raw-request command.
+Except for TSIG key creation (documented below), create, update, and typed batch commands take `--data FILE`; use `--data -` to read one bounded strict JSON object from stdin. The JSON shape is the corresponding schema in `dans docs`. This is endpoint-specific typed input, not a raw-request command.
 
 For example:
 
@@ -155,6 +157,43 @@ dans rrsets add-value reverse.example. \
 `rrsets add-value` and `rrsets remove-value` send one generated `EXTEND` or `PRUNE` patch. `rrsets apply` accepts a complete typed `ZonePatch` batch, while `rrsets replace` submits the complete replacement value set. Rare PowerDNS operations remain available through the published generated client and HTTP API; there is intentionally no generic raw-request command.
 
 Zone and RRset deletion require `--confirm` and never prompt. If confirmation is absent, no request is sent.
+
+### TSIG keys and zone transfer keys
+
+These commands are operator-only and use the public DANS API. Both groups accept `--server SERVER_ID` (default `localhost`) and the common configuration flags above, including `--endpoint`, `--api-token-file`, and `--output text|json`. A key ID is the PowerDNS key ID shown by `list` (for example `my=5Fkey.` for the key `my_key`) or the plain key name. Case, the hex case of `=XX` escapes, and a missing trailing dot are normalized.
+
+| Command | Command-specific flags |
+| --- | --- |
+| `dans tsig-keys list` | `--limit N`, `--cursor CURSOR`, `--name-prefix PREFIX` |
+| `dans tsig-keys get KEY_ID` | none |
+| `dans tsig-keys create` | `--name NAME`, `--algorithm ALGORITHM`, `--description TEXT`, `--secret-file FILE` |
+| `dans tsig-keys describe KEY_ID` | `--description TEXT`, `--remove`, `--confirm` |
+| `dans tsig-keys reveal KEY_ID` | none |
+| `dans tsig-keys usage KEY_ID` | none |
+| `dans tsig-keys delete KEY_ID` | `--confirm` |
+| `dans zones transfer-keys list ZONE_ID` | none |
+| `dans zones transfer-keys attach ZONE_ID KEY_ID` | none |
+| `dans zones transfer-keys detach ZONE_ID KEY_ID` | `--confirm` |
+
+`list` returns one page of keys and orphaned descriptions, with `described`, `undescribed`, or `orphaned` status and an opaque `next_cursor`. `--limit` accepts 1..500; `--cursor` continues a page; `--name-prefix` is a literal, case-insensitive filter applied before pagination. `get` returns metadata and description, never a secret.
+
+`create` requires `--name` and `--description` (1..1024 UTF-8 characters, no NUL). `--algorithm` defaults to `hmac-sha256` and also accepts `hmac-sha384` and `hmac-sha512`. An optional Base64 secret comes only from `DANS_TSIG_SECRET` or the mutually exclusive `--secret-file FILE`, under the read-once file-secret rules above (maximum 64 KiB). Empty environment values are unset; an empty explicit file flag is invalid. With neither source, PowerDNS generates the secret. There is no literal `--secret` flag or `--data` input. Generated and supplied secrets appear only in the successful creation result on stdout, never in stderr or logs. Keep stdout secure. If `description_recorded` is false, creation succeeded but the description was not retained; inspect the key and describe it explicitly, rather than retrying creation.
+
+`describe --description TEXT` sets or updates a current key's description. `describe --remove --confirm` removes only an orphaned description; `--remove` and `--description` cannot be combined. It does not delete a key. `reveal` explicitly requests an audited secret read and prints the secret only in its stdout result. `usage` scans all current zones for references and returns the referencing zone IDs and names.
+
+`delete --confirm` deletes an unreferenced key and its description. A `409` refusal names referencing zones on stderr and exits `1`; detach them explicitly before issuing a new delete. An incomplete reference scan (`503`) also exits `1` without an upstream deletion. `transfer-keys list` shows the live list, including unresolved values. `attach` and `detach --confirm` return the resulting complete list, preserving unrelated values. Detach can remove a reference to an already-deleted key.
+
+Key deletion, orphan-description removal, and transfer-key detach require `--confirm`; without it they exit `2` and send no request. Invalid flags, algorithms, descriptions, secrets, or conflicting secret sources also exit `2` without a request. Successful commands exit `0`; API or transport failures exit `1`; cancellation exits `130`, as in the table below. No command retries automatically or performs cascading detach/delete. Direct PowerDNS writes bypass the delete guard and can race the attach/detach read-merge-write.
+
+```sh
+dans --output json tsig-keys create --name secondary.example. \
+  --description "Transfers to the secondary" --secret-file /run/secrets/tsig
+dans --output json zones transfer-keys attach example. secondary.example.
+dans tsig-keys usage secondary.example.
+dans zones transfer-keys detach example. secondary.example. --confirm
+dans tsig-keys delete secondary.example. --confirm
+dans tsig-keys describe old-key.example. --remove --confirm
+```
 
 ## Output and exit status
 

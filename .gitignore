@@ -32,9 +32,11 @@ go.work.sum
 # Local development credentials
 .dans/
 
-# Editor/IDE
+# Editor/IDE and local agent state
 .idea/
 .vscode/
+.factory/
+.claude/
 
 # Frontend dependencies and private browser diagnostics
 web/node_modules/

@@ -30,6 +30,7 @@ sql:
         rename:
           event_ids: EventIDs
           matched_delegation_ids: MatchedDelegationIDs
+          powerdns_key_id: PowerDNSKeyID
           powerdns_zone_id: PowerDNSZoneID
           rrset_summary: RRsetSummary
           sql_like_pattern: SQLLikePattern

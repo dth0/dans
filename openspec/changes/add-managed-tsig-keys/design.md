@@ -1,0 +1,176 @@
+## Context
+
+See proposal.md for why this change is needed. These existing facts shape the approach:
+
+- DANS already proxies the PowerDNS TSIG key routes (`/servers/{s}/tsigkeys`) and zone metadata routes. Both are operator-only, and their mutations go through `forwardMutation` in `internal/httpserver/proxy.go`. That function records an audit intent containing a SHA-256 digest of the request body, sends one upstream request, and records one outcome.
+- A PowerDNS `TSIGKey` has `name`, `id` (derived from the name), `algorithm`, and `key`. It has no description field. Listing keys returns no secrets. Getting one key returns its secret.
+- In PowerDNS 5.1.3, `TSIG-ALLOW-AXFR` holds the key names that may sign outbound zone transfers. A metadata `PUT` replaces every value of that kind, and PowerDNS offers no conditional write.
+- The project's capacity target is 400 zones (`rrset-browse-index`). DANS-owned routes live in `api/openapi/dans-overlay.yaml` under `/api/v1/dans`, and each route is classed in `access-classes.json`.
+- The CLI uses only the public API (ADR-0008). Destructive commands require `--confirm`, and secrets come only from environment variables or files.
+
+## Goals / Non-Goals
+
+**Goals:**
+- Keep the DANS state for this feature to one small description table, and read everything else live from PowerDNS.
+- Use the existing audit intent and outcome path for every forwarded mutation, so outcomes and no-replay behavior match the rest of DANS.
+- Make the DANS views reflect writes made through the PowerDNS-compatible routes, with no reconciliation step.
+
+**Non-Goals:**
+- A background reconciler, a cache of PowerDNS keys or metadata, or an index of references.
+- Changing how the compatibility routes compute audit digests. That is a possible follow-up, covered under Risks.
+
+## Decisions
+
+### D1. PowerDNS is the source of truth, and DANS stores only descriptions
+DANS stores one row per described key. It never stores secrets or attachments.
+
+Alternatives considered:
+- **DANS stores encrypted secrets and runs a reconciler.** This adds key management and backup sensitivity. It also conflicts with the rule that DANS never replays a mutation automatically.
+- **DANS stores attachment rows.** This allows stronger guards, but the rows drift whenever an operator uses the PowerDNS metadata route.
+- **No descriptions at all.** This would need no DANS state, but the user wants descriptions.
+
+### D2. Data model and identity
+Migration `000004` adds this table:
+
+```
+tsig_key_descriptions
+  id               uuid PK
+  upstream         text NOT NULL
+  powerdns_key_id  text NOT NULL       -- canonical key name: decoded, lowercase, dot-terminated
+  name             text NOT NULL       -- name recorded at the last write
+  description      text NOT NULL (1..1024 chars)
+  created_by_identity_id / created_at
+  updated_by_identity_id / updated_at
+  UNIQUE (upstream, powerdns_key_id)
+```
+
+A PowerDNS key ID is not the key name. PowerDNS escapes every name octet other than a letter, digit, or hyphen as `=XX` with uppercase hex, so `my_key` has ID `my=5Fkey.`, and it matches IDs case-insensitively while echoing the request's case (see Open Questions). DANS therefore uses the canonical key name as its only internal identity: decoded, lowercase, and dot-terminated, such as `my_key.`. The description row, audit targets, upstream key-list lookups, and `TSIG-ALLOW-AXFR` comparisons all use it. A route accepts the listed ID with either hex case, or the plain name with or without the trailing dot, and decodes it to the canonical name before any lookup or audit target. DANS re-encodes the canonical name with uppercase hex for each upstream path and for every `id` it reports. A listed upstream ID that cannot be decoded is an upstream error, and the reference scan fails closed on it with `503`.
+
+The key name is the identity, which follows decision 6 from the exploration. If someone deletes a key through the PowerDNS API and recreates it with the same name, the old description matches the new key.
+
+Alternatives considered:
+- **A fingerprint of the secret.** DANS would have to read and derive data from the secret.
+- **A generation counter.** It cannot see deletes made outside DANS, which is the case that matters.
+
+The runtime grants in `privileges/runtime.sql` gain `SELECT`, `INSERT`, `UPDATE`, and `DELETE` on this table.
+
+### D3. API shape
+Every route is operator-only, sits under `/api/v1/dans/servers/{server_id}`, and follows the existing `rrsets` path style. A key is addressed by its PowerDNS key ID.
+
+```
+GET    /tsig-keys?limit&cursor&name_prefix      listTSIGKeyDescriptions
+POST   /tsig-keys                               createDescribedTSIGKey
+GET    /tsig-keys/{tsig_key_id}                 getDescribedTSIGKey
+PUT    /tsig-keys/{tsig_key_id}/description     putTSIGKeyDescription
+DELETE /tsig-keys/{tsig_key_id}/description     deleteTSIGKeyDescription (orphans only)
+POST   /tsig-keys/{tsig_key_id}/reveal          revealTSIGKeySecret
+GET    /tsig-keys/{tsig_key_id}/usage           getTSIGKeyUsage
+DELETE /tsig-keys/{tsig_key_id}                 deleteDescribedTSIGKey
+GET    /zones/{zone_id}/transfer-keys           listZoneTransferKeys
+PUT    /zones/{zone_id}/transfer-keys/{tsig_key_id}    attachZoneTransferKey
+DELETE /zones/{zone_id}/transfer-keys/{tsig_key_id}    detachZoneTransferKey
+```
+
+- **Listing.** DANS reads the full upstream key list, which is small, and merges it with that upstream's description rows. It sorts the result by canonical name and pages through it with an opaque cursor containing the last name. The `name_prefix` filter is a literal match. Orphaned rows are merged into the same ordering and carry `status: orphaned`.
+- **Status values.** Each listed item has one of three statuses: `described`, `undescribed`, or `orphaned`.
+- **Error shapes and rate limits.** Errors use the existing `DansError` shape. Rate-limit operation buckets apply automatically with the built-in defaults.
+
+### D4. Key creation ordering
+1. Validate the request: a DNS key name, an algorithm from the allowlist, an optional Base64 secret, and a description.
+2. Record an audit intent with action `dans.tsig_key.create`. The request digest is computed over a sanitized form of the body that contains `{name, algorithm, description, secret_supplied}` and never the secret.
+3. Send one `POST /tsigkeys` upstream.
+4. Record the outcome. In the same transaction, on success, upsert the description row, replacing any orphan for that key ID.
+5. Return `201` with `{id, name, algorithm, description, secret}`.
+
+**Failure handling:**
+- On a definite upstream failure, DANS changes no row.
+- On an unknown outcome, DANS changes no row and does not replay. A key created this way later appears as `undescribed`.
+- If the outcome transaction fails after a 201, DANS still returns the secret, because without it the key cannot be used. It reports `description: null` with `description_recorded: false` and becomes unhealthy, following the existing outcome-persistence rule.
+
+**Alternative considered:** writing the description before the upstream call. That approach needs restore logic for orphans that get replaced, and it leaves stray rows behind after definite failures.
+
+### D5. Attach and detach
+1. Check that the key exists upstream (`GET /tsigkeys/{id}`; the secret in the response is discarded).
+2. Read `TSIG-ALLOW-AXFR`, treating a missing kind as an empty list.
+3. Compare values as canonical key names, ignoring case and normalizing the trailing dot (metadata values are key names such as `my_key`, not escaped IDs), and merge the change while preserving every other value, including unresolved ones.
+4. If the list does not change, return `200` with no write.
+5. Otherwise, record an intent with action `dans.zone_transfer_key.attach` or `dans.zone_transfer_key.detach`. The target is the PowerDNS zone, and the details carry the key ID.
+6. Write the merged list with one `PUT` to that metadata kind, and record the outcome.
+
+A detach that empties the list sends `DELETE` on that metadata kind instead of a `PUT` with no values. Detach does not require the key to exist, so operators can remove references to keys that were already deleted.
+
+Alternative considered: setting `master_tsig_key_ids` through `PUT /zones/{id}`. That would write the same metadata, but it brings in zone-level side effects and makes the audit intent less precise.
+
+### D6. Reference scan
+1. List the current zones from PowerDNS (`GET /zones`). DANS does not use the browse index for this, because the index can lag behind PowerDNS and the guard needs the current state.
+2. Read each zone's `TSIG-ALLOW-AXFR` with bounded concurrency (8) within the request deadline.
+3. If any read fails, or the deadline is reached, report the scan as incomplete with `503`.
+
+The usage route and the delete guard share this code.
+
+The scan makes up to 401 upstream reads at the capacity target. It runs only when an operator asks for usage or deletes a key. Delete calls the usage scan, then records an intent with action `dans.tsig_key.delete` and sends one upstream `DELETE`. The outcome transaction removes the description row when the result is a 2xx or a 404.
+
+### D7. Reveal
+Reveal is a read, so it records a single management audit event (`dans.tsig_key.reveal`) rather than an intent and outcome pair. DANS commits that event before calling `GET /tsigkeys/{id}`. It returns `{id, name, algorithm, secret}`, and every authenticated response already carries `Cache-Control: no-store`. If the audit commit fails, DANS returns `503`, following the existing audit-gated rule.
+
+Alternative considered: showing the secret only once. PowerDNS already returns the secret to operators through the compatibility route, so an audited, explicit reveal is more honest about what operators can do.
+
+### D8. Audit action naming
+The DANS operations use `dans.*` actions so that audit filters can tell them apart from passthrough `powerdns.tsig_key.*` and `powerdns.metadata.*` events.
+
+- `dans.tsig_key.create`
+- `dans.tsig_key.delete`
+- `dans.tsig_key.reveal`
+- `dans.tsig_key_description.update`
+- `dans.tsig_key_description.delete`
+- `dans.zone_transfer_key.attach`
+- `dans.zone_transfer_key.detach`
+
+Key targets use target kind `tsig_key` with target ID `upstream:powerdns_key_id`, matching how `powerdns_zone` targets are formed today.
+
+### D9. Console
+- **TSIG keys section.** A new operator-only "TSIG keys" section lists, searches, creates, describes, reveals, deletes, and shows the usage of keys.
+- **Transfer keys panel.** The zone detail page gains a "Transfer keys" panel for operators, with a picker backed by the paginated list route.
+- **Secrets.** Secrets live only in component state, and the dialogs clear them when they close.
+- **Deleting a referenced key.** The "Detach from all and delete" flow detaches the key from each zone in sequence. Each detach is visible and confirmed, the flow stops at the first failure, and it never retries.
+
+### D10. CLI
+- `dans tsig-keys list|get|create|describe|reveal|usage|delete`
+- `dans zones transfer-keys list|attach|detach ZONE_ID KEY_ID`
+
+`create` accepts `--name`, `--algorithm`, and `--description`, and takes a secret only from `--secret-file` or `DANS_TSIG_SECRET`. These follow the same rules as other secret sources: read once and reject conflicts. `delete` and `detach` require `--confirm`.
+
+### D11. Documentation and glossary
+- `CONTEXT.md` gains the terms **TSIG key**, **Key description**, and **Transfer key**.
+- `docs/frontend.md` drops TSIG from its list of future work.
+- `docs/api.md` and `docs/cli.md` document the new routes and commands.
+- The operations docs state that direct PowerDNS writes bypass the reference guard and can race attach and detach.
+
+## Risks / Trade-offs
+
+- **Direct PowerDNS writes bypass the guard and can race attach or detach.** Mitigation: attachments are always shown live, the docs and console copy state the limitation, and DANS never retries.
+- **PowerDNS may keep `TSIG-ALLOW-AXFR` references after a key is deleted**, and those references could become active again when the name is recreated. Mitigation: the reference guard, plus a spike (below) that confirms the actual 5.1.3 behavior. The guard is needed either way.
+- **Existing gateway digests cover TSIG secrets.** `powerdns.tsig_key.create` and `powerdns.tsig_key.update` passthrough intents store SHA-256 digests of bodies that contain the secret. That digest could confirm an offline guess of a weak secret that the operator supplied. This behavior predates this change. Mitigation: the new DANS routes digest sanitized bodies. Sanitizing the passthrough digests is recorded as a follow-up.
+- **Scan cost.** Up to about 400 upstream reads per usage check or delete. Mitigation: bounded concurrency, scans only on demand, and a fail-closed result when the scan is incomplete.
+- **Renaming a key through the PowerDNS route orphans its description.** Mitigation: the orphaned status is visible, and the operator can delete the orphan or describe the renamed key.
+- **Reveal makes secrets easier to reach.** Mitigation: Reveal is operator-only, explicit, audited before the read, and fails closed when audit is unavailable.
+
+## Migration Plan
+
+1. Ship migration `000004` (additive) and the matching runtime grants. The existing coordinated-upgrade process applies: older binaries refuse the newer schema, and rollback restores the paired backup as the runbook describes.
+2. No data backfill is needed. Existing PowerDNS keys appear as `undescribed`.
+3. The integration gate adds the TSIG steps from the `cli-configuration-qa` spec changes. The restore rehearsal already checks metadata parity.
+
+## Open Questions
+
+- **Spike (resolved, run on 5.1.4):** Docker Hub is blocked on the development machine, so the spike ran on PowerDNS 5.1.4 from a local substitute image. The integration gate in CI still runs 5.1.3. Steps, using a throwaway container and the PowerDNS API:
+  1. `POST /zones` for `spike.example.`, `POST /tsigkeys` with `{"name":"xfr-key","algorithm":"hmac-sha256"}`, then `PUT /zones/spike.example./metadata/TSIG-ALLOW-AXFR` with `["xfr-key","Ghost-Key."]`.
+  2. `dig +tcp spike.example. AXFR -y hmac-sha256:xfr-key:<secret>` returned the zone (`XFR size: 3 records`). The same request signed with an unattached key returned `; Transfer failed.`
+  3. `DELETE /tsigkeys/xfr-key.` returned `204`. A second `DELETE` and `GET /tsigkeys/xfr-key.` both returned `404`.
+  4. `GET /zones/spike.example./metadata/TSIG-ALLOW-AXFR` still returned `["xfr-key","Ghost-Key."]`. **PowerDNS keeps the reference after the key is deleted.**
+  5. Recreating `xfr-key` with a new secret and signing the AXFR with it returned the zone again. **A recreated name silently regains transfer access**, which is the case the reference guard exists for.
+- **Zone list fields (resolved):** `GET /zones` items contain only `account`, `catalog`, `dnssec`, `edited_serial`, `id`, `kind`, `last_check`, `masters`, `name`, `notified_serial`, `serial`, and `url`, with no `master_tsig_key_ids`. `GET /zones/{id}` does return `master_tsig_key_ids` (here `["xfr-key.","Ghost-Key."]`). The reference scan keeps the per-zone reads from D6.
+- **Other observed behavior:** `GET` of a metadata kind that was never set, or was removed with `DELETE`, returns `200` with `"metadata": []`. A duplicate `POST /tsigkeys` returns `409` with `A TSIG key with the name '…' already exists`. A supplied Base64 `key` is stored as given.
+- **Key ID case:** PowerDNS matches key IDs case-insensitively, and each response echoes the case of the request. Creating `Mixed.Case` returned `id: "Mixed.Case."`. `GET /tsigkeys/MIXED.CASE.` returned `id: "MIXED.CASE."`. The key list returned `id: "mixed.case."` and `name: "mixed.case"`. `TSIG-ALLOW-AXFR` value `MIXED.CASE` authorized a transfer signed as `Mixed.Case`. Storing the ID verbatim, as D2 says, would mismatch the key list for any name containing uppercase letters.
+- **Key ID escaping:** PowerDNS key IDs escape name octets other than letters, digits, and hyphens inside a label as `=XX`. Checked on throwaway 5.1.4 and 5.1.7 containers: creating `my_key` returned `{"id":"my=5Fkey.","name":"my_key"}`, and the key list reported the same. `GET /tsigkeys/` with `my=5Fkey.`, `my_key.`, or `my_key` returned `200`, while `my=5fkey.` (lowercase hex), `my=5`, and `my=ZZkey.` returned `400`. D2 uses the decoded name as the identity for this reason.
+- Decide the exact cursor encoding and the console wording during implementation.

@@ -101,6 +101,17 @@ Zones, RRsets, comments, searches, and exports that any authenticated identity m
 **Sensitive PowerDNS data**:
 Secrets and operational information, including TSIG secrets, DNSSEC private keys, configuration, and statistics, that only DANS operators may read.
 
+**TSIG key**:
+A named shared secret and algorithm stored in PowerDNS and used to sign zone transfers. PowerDNS is the only store of TSIG keys and their secrets; DANS never stores a secret.
+
+**Key description**:
+The DANS record that explains why a TSIG key exists. It is matched to the key by its PowerDNS key ID, records who created and last updated it, and becomes an orphaned description when no current key matches it.
+_Avoid_: Key metadata
+
+**Transfer key**:
+A TSIG key named in a zone's `TSIG-ALLOW-AXFR` metadata, allowing outbound zone transfers signed with it. Attachments are read live from PowerDNS, and a value naming no current key is unresolved.
+_Avoid_: Zone key, DNSSEC key
+
 **Literal wildcard RRset**:
 An RRset whose owner name contains the DNS wildcard label `*`. It requires an exact-name delegation and is not selected implicitly by a glob wildcard.
 

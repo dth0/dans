@@ -153,3 +153,26 @@ Then choose exactly one operator action:
 - If a present or recreated zone must remain managed, create `rebind.json` containing `{"zone_id":"CURRENT_POWERDNS_ZONE_ID"}` and run `dans bindings rebind RETIRED_BINDING_UUID --data rebind.json`.
 
 A rebind creates a new generation with no inherited delegations. Never reactivate the retired binding or copy its old grants; create new delegations only after independently reviewing the new zone lifetime.
+
+## TSIG keys and direct PowerDNS writes
+
+The DANS TSIG routes and the `dans tsig-keys` and `dans zones transfer-keys` commands guard key deletion with a live reference scan. Direct PowerDNS writes bypass that guard: a key deleted through the PowerDNS-compatible `/tsigkeys` route, or through the PowerDNS API itself, is deleted even while zones list it in `TSIG-ALLOW-AXFR`. PowerDNS keeps those values, so recreating a key with the same name silently restores transfer access for every zone that still lists it.
+
+Direct metadata writes can also race DANS attach and detach. Each DANS change re-reads the list and writes it back in one request, but PowerDNS has no conditional write, so a concurrent `PUT` through the metadata route can overwrite the change or be overwritten by it. DANS never retries either write.
+
+1. Prefer the DANS routes for TSIG keys and transfer keys. Treat direct writes as an exception and record why one was needed.
+2. Before recreating a key name that was deleted outside DANS, check which zones still reference it:
+
+   ```sh
+   dans --output json tsig-keys usage KEY_ID
+   ```
+
+   Detach every zone that should not regain transfer access first.
+3. After a direct write, or when attach and detach may have overlapped, read the live list and confirm it is what you intend:
+
+   ```sh
+   dans --output json zones transfer-keys list ZONE_ID
+   ```
+
+   Values reported as `unresolved` name no current key. Detach them, or create the intended key.
+4. A described key deleted outside DANS lists as `orphaned` until its description is removed or the key is recreated.
