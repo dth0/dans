@@ -51,7 +51,8 @@
 
 ## 8. Final verification
 
-- [ ] 8.1 Run `go test ./...`, `go test -race ./...`, `make generate-check`, `make frontend-test`, `make benchmark-check`, the footprint and ready-idle checks, `make integration`, and `openspec validate add-managed-tsig-keys --strict`; verify everything passes and record any footprint change in the benchmark evidence.
+- [x] 8.1 Run `go test ./...`, `go test -race ./...`, `make generate-check`, `make frontend-test`, `make benchmark-check`, the footprint and ready-idle checks, `make integration`, and `openspec validate add-managed-tsig-keys --strict`; verify everything passes and record any footprint change in the benchmark evidence.
+  - Verified on native Linux (Debian 13 arm64) and in CI; results and footprint changes are in `verification.md`.
 
 ## Workflow follow-up
 
