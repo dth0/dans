@@ -275,6 +275,11 @@ jobs:
           DANS_QA_SUMMARY_DIR: ${{ runner.temp }}/dans-integration-summary/${{ matrix.name }}
           DANS_QA_PERFORMANCE_DIR: ${{ runner.temp }}/dans-performance/${{ matrix.name }}
         run: scripts/integration-ci.sh scripts/integration.sh "${{ matrix.postgres }}"
+      - name: Show integration failure lines
+        if: failure() && steps.real_system.outcome == 'failure'
+        run: |
+          dig -v 2>&1
+          grep -E '^integration:' "$RUNNER_TEMP/dans-integration-logs/${{ matrix.name }}/run.log" || true
       - name: Upload performance measurements
         if: always()
         uses: actions/upload-artifact@v4
