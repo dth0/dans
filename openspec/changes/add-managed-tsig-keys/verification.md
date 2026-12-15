@@ -45,3 +45,34 @@ In the VM, the highest single sample across the gate's instances was 30,980 KiB.
 | `make integration` (`scripts/integration.sh postgres:16.14` and `postgres:18.4`) | pass on both legs, including the TSIG gate and the ready-idle VmRSS gate |
 | `openspec validate add-managed-tsig-keys --strict` | pass |
 | `git status` after all checks | clean |
+
+## Review fixes
+
+The fixes for the review on ncode/dans#21 (tasks 9.1 to 9.6) were verified on 2026-12-15 in the same VM, with Go 1.26.11 and Node 24.24.0. The checks ran on a copy of the working tree on top of `1b5a4dd`, with every change staged. CI has not run on these fixes yet.
+
+Footprint, against `47eb6de` and the first verification at `f87b2f2`:
+
+| Artifact | Before (`47eb6de`) | `f87b2f2` | Review fixes | Change from `f87b2f2` | Budget |
+| --- | --- | --- | --- | --- | --- |
+| amd64 executable | 23,580,798 | 24,211,582 | 24,305,790 | +94,208 | 25,165,824 |
+| arm64 executable | 22,020,222 | 22,675,582 | 22,675,582 | 0 | 25,165,824 |
+| linux/amd64 root filesystem | 23,759,589 | 24,390,373 | 24,484,581 | +94,208 | 27,262,976 |
+| linux/arm64 root filesystem | 22,199,013 | 22,854,373 | 22,854,373 | 0 | 27,262,976 |
+
+The amd64 executable now has 860,034 bytes (3.4%) of headroom under its budget. The integration gate measured the arm64 root filesystem at 22,854,373 bytes on both PostgreSQL legs.
+
+Ready-idle VmRSS in the VM, as the median of five samples, against the 65,536 KiB budget: 29,124 KiB on pg16 and 28,948 KiB on pg18. The highest single sample across the gate's instances was 31,776 KiB.
+
+| Check | Result |
+| --- | --- |
+| `go test ./...`, `go test -race ./...` | pass |
+| `go test -race -tags=integration ./internal/database ./internal/httpserver` against PostgreSQL 16.14 and 18.4 | pass, including the advisory-lock and cross-instance TSIG tests |
+| `make generate-check` | pass |
+| `make frontend`, then `git status` | pass; the staged `internal/webconsole/dist` matches a fresh build |
+| `make frontend-test` (unit, typecheck, Playwright) | pass (16 unit tests; 41 browser tests, with the 2 live-stack specs skipped as in CI) |
+| `make benchmark-check` | pass (49 benchmarks) |
+| `scripts/footprint_test.sh`, `scripts/release.sh build ci` | pass |
+| `scripts/oci-smoke.sh` for linux/amd64 and linux/arm64 | pass |
+| `make integration` (`scripts/integration.sh postgres:16.14` and `postgres:18.4`) | pass on both legs, including the signed AXFR checks through `dig -k` and the ready-idle VmRSS gate |
+| `openspec validate add-managed-tsig-keys --strict` | pass |
+| `git status` after all checks | clean |

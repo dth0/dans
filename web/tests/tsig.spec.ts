@@ -24,6 +24,7 @@ async function fixture(
     references?: boolean;
     unknownAttach?: boolean;
     deleteFailure?: { status: number; error: string };
+    transfer?: any[];
   } = {},
 ) {
   const requests: {
@@ -43,11 +44,12 @@ async function fixture(
         { id: "two.", name: "two." },
       ]
     : [];
-  let transfer: any[] = [
+  let transfer: any[] = options.transfer || [
     {
       value: "Ghost-Key",
       status: "unresolved",
       key_id: null,
+      detach_id: "ghost-key.",
       name: null,
       algorithm: null,
       description: null,
@@ -160,13 +162,14 @@ async function fixture(
         if (options.detachFailure && zone === "two.")
           return reply({ error: "detach failed" }, 502);
         references = references.filter((item) => item.id !== zone);
-        transfer = transfer.filter((item) => item.key_id !== id);
+        transfer = transfer.filter((item) => item.detach_id !== id);
       } else {
         if (options.unknownAttach) return route.abort();
         transfer.push({
           value: id,
           status: "resolved",
           key_id: id,
+          detach_id: id,
           name: id,
           algorithm: "hmac-sha256",
           description: "Secondary transfers",
@@ -642,6 +645,62 @@ test("transfer picker searches beyond first page, saves once, and detach preserv
     ["DELETE", zoneBase + "one./transfer-keys/zulu.", null],
   ]);
   expect(requests.some((r) => r.query.get("name_prefix") === "Zu")).toBe(true);
+});
+
+test("detach targets the literal unresolved value, not the live key its escapes spell", async ({
+  page,
+}) => {
+  const unresolved = (value: string, detach_id: string | null) => ({
+    value,
+    status: "unresolved",
+    key_id: null,
+    detach_id,
+    name: null,
+    algorithm: null,
+    description: null,
+  });
+  const requests = await fixture(page, {
+    transfer: [
+      {
+        value: "my_key",
+        status: "resolved",
+        key_id: "my=5Fkey.",
+        detach_id: "my=5Fkey.",
+        name: "my_key",
+        algorithm: "hmac-sha256",
+        description: "Secondary transfers",
+      },
+      unresolved("my=5Fkey", "my=3D5fkey."),
+      unresolved("bad..value", null),
+    ],
+  });
+  await page.evaluate(() => {
+    location.hash = "#/zones/one.";
+  });
+  await expect(page.getByText("my=5Fkey", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Detach bad..value", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    page.getByText("Unresolved · not a valid key name", { exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Detach my=5Fkey", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Detach transfer key", exact: true })
+    .click();
+  await expect(
+    page.getByText(
+      "Detach succeeded. Showing the observed live transfer-key list.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(page.getByText("my_key", { exact: true })).toBeVisible();
+  await expect(page.getByText("my=5Fkey", { exact: true })).toHaveCount(0);
+  expect(mutations(requests).map((r) => [r.method, r.path])).toEqual([
+    ["DELETE", zoneBase + "one./transfer-keys/my%3D3D5fkey."],
+  ]);
 });
 
 test("uncertain attachment sends one request and requires inspecting state before a new action", async ({

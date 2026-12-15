@@ -191,6 +191,7 @@ export interface ZoneTransferKey {
   value: string;
   status: "resolved" | "unresolved";
   key_id: string | null;
+  detach_id: string | null;
   name: string | null;
   algorithm: string | null;
   description: string | null;

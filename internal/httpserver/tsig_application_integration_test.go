@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -52,27 +53,19 @@ func (log *syncLogBuffer) String() string {
 	return log.buffer.String()
 }
 
-func TestTSIGApplicationKeepsSecretsOutOfDatabaseLogsAndAudit(t *testing.T) {
-	t.Parallel()
-	conn, dsn := benchtest.NewPostgres(t)
-	if err := database.Migrate(t.Context(), conn); err != nil {
-		t.Fatal(err)
-	}
-	benchtest.Seed(t, conn)
-	benchtest.Exec(t, conn, "UPDATE identities SET is_operator=true WHERE id=$1", benchtest.IdentityID)
-	pool, err := pgxpool.New(t.Context(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
-	store := database.NewStore(pool)
-
-	fake := newFakePowerDNS(t, nil)
-	fake.addZone("example.org.")
+func fakeUpstream(t *testing.T, fake *fakePowerDNS) *upstream.Client {
+	t.Helper()
 	client, err := upstream.New(upstream.TransportConfig{URL: fake.server.URL, Timeout: 5 * time.Second}, httpapi.NewSecret("upstream-key"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	return client
+}
+
+// newTSIGApplication serves one DANS instance backed by its own pool.
+func newTSIGApplication(t *testing.T, pool *pgxpool.Pool, client *upstream.Client, logs io.Writer) *httptest.Server {
+	t.Helper()
+	store := database.NewStore(pool)
 	operations, err := NewDANSOperations(GeneratedConfig{Store: store, Upstream: client, UpstreamID: "default", MutationTimeout: 5 * time.Second, AuditFailures: &recordingAuditFailureReporter{}})
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +74,6 @@ func TestTSIGApplicationKeepsSecretsOutOfDatabaseLogsAndAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	logs := &syncLogBuffer{}
 	app, err := NewApplicationHandler(ApplicationConfig{
 		Boundary: BoundaryConfig{MaxBodyBytes: 1 << 20, RequestTimeout: 10 * time.Second, MaxConcurrent: 32},
 		Logger:   NewJSONLogger(logs, slog.LevelDebug), Authenticator: store, Schema: func(context.Context) error { return nil },
@@ -95,6 +87,113 @@ func TestTSIGApplicationKeepsSecretsOutOfDatabaseLogsAndAudit(t *testing.T) {
 	}
 	server := httptest.NewServer(app)
 	t.Cleanup(server.Close)
+	return server
+}
+
+// operatorCall sends one authenticated request and returns its status and
+// body; it does not fail the test, so goroutines can use it.
+func operatorCall(server *httptest.Server, method, path string) (int, string) {
+	request, err := http.NewRequest(method, server.URL+path, nil)
+	if err != nil {
+		return 0, err.Error()
+	}
+	request.Header.Set("X-API-Key", benchtest.Token)
+	response, err := server.Client().Do(request)
+	if err != nil {
+		return 0, err.Error()
+	}
+	defer response.Body.Close()
+	body, _ := io.ReadAll(response.Body)
+	return response.StatusCode, string(body)
+}
+
+func TestTSIGChangesSerializeAcrossInstances(t *testing.T) {
+	t.Parallel()
+	conn, dsn := benchtest.NewPostgres(t)
+	if err := database.Migrate(t.Context(), conn); err != nil {
+		t.Fatal(err)
+	}
+	benchtest.Seed(t, conn)
+	benchtest.Exec(t, conn, "UPDATE identities SET is_operator=true WHERE id=$1", benchtest.IdentityID)
+	fake := newFakePowerDNS(t, nil)
+	client := fakeUpstream(t, fake)
+	var instances [2]*httptest.Server
+	for index := range instances {
+		config, err := pgxpool.ParseConfig(dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The runtime default of database_lock_timeout.
+		config.ConnConfig.RuntimeParams["lock_timeout"] = "2s"
+		pool, err := pgxpool.NewWithConfig(t.Context(), config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(pool.Close)
+		instances[index] = newTSIGApplication(t, pool, client, io.Discard)
+	}
+	const base = "/api/v1/dans/servers/localhost"
+	send := func(instance int, method, path string) func() int {
+		return func() int {
+			status, _ := operatorCall(instances[instance], method, base+path)
+			return status
+		}
+	}
+	waiting := func() bool {
+		return queryCount(t, conn, "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted") > 0
+	}
+
+	fake.addZone("a.example.", "first", "second")
+	first, second := overlapTSIGChanges(t, fake, waiting,
+		send(0, http.MethodDelete, "/zones/a.example./transfer-keys/first"),
+		send(1, http.MethodDelete, "/zones/a.example./transfer-keys/second"))
+	if first != http.StatusOK || second != http.StatusOK {
+		t.Errorf("detach statuses = %d, %d", first, second)
+	}
+	if got := fake.transferValues("a.example."); got != nil {
+		t.Errorf("a.example. TSIG-ALLOW-AXFR = %v, want both detachments applied", got)
+	}
+
+	fake.addKey("xfr-key", "hmac-sha256", "c2VjcmV0")
+	fake.addZone("b.example.")
+	attached, deleted := overlapTSIGChanges(t, fake, waiting,
+		send(0, http.MethodPut, "/zones/b.example./transfer-keys/xfr-key"),
+		send(1, http.MethodDelete, "/tsig-keys/xfr-key"))
+	if attached != http.StatusOK || deleted != http.StatusConflict {
+		t.Errorf("attach = %d, delete = %d, want 200 and 409", attached, deleted)
+	}
+	if !fake.hasKey("xfr-key") || !slices.Equal(fake.transferValues("b.example."), []string{"xfr-key"}) {
+		t.Errorf("key present %v, b.example. TSIG-ALLOW-AXFR %v", fake.hasKey("xfr-key"), fake.transferValues("b.example."))
+	}
+
+	lock := int64(database.TSIGZoneLock("default", "b.example."))
+	benchtest.Exec(t, conn, "SELECT pg_advisory_lock($1)", lock)
+	writes := len(fake.writes())
+	status, body := operatorCall(instances[1], http.MethodDelete, base+"/zones/B.Example/transfer-keys/xfr-key")
+	benchtest.Exec(t, conn, "SELECT pg_advisory_unlock($1)", lock)
+	if status != http.StatusServiceUnavailable || !strings.Contains(body, "another TSIG change is in progress") || len(fake.writes()) != writes {
+		t.Errorf("detach while the zone is locked = %d %s, writes %v", status, body, fake.writes()[writes:])
+	}
+}
+
+func TestTSIGApplicationKeepsSecretsOutOfDatabaseLogsAndAudit(t *testing.T) {
+	t.Parallel()
+	conn, dsn := benchtest.NewPostgres(t)
+	if err := database.Migrate(t.Context(), conn); err != nil {
+		t.Fatal(err)
+	}
+	benchtest.Seed(t, conn)
+	benchtest.Exec(t, conn, "UPDATE identities SET is_operator=true WHERE id=$1", benchtest.IdentityID)
+	pool, err := pgxpool.New(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	fake := newFakePowerDNS(t, nil)
+	fake.addZone("example.org.")
+	logs := &syncLogBuffer{}
+	server := newTSIGApplication(t, pool, fakeUpstream(t, fake), logs)
 
 	plaintexts := []string{"dans-known-tsig-secret-material", "compat-known-tsig-secret-material"}
 	secret := base64.StdEncoding.EncodeToString([]byte(plaintexts[0]))

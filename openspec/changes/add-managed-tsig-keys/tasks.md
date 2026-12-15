@@ -54,6 +54,16 @@
 - [x] 8.1 Run `go test ./...`, `go test -race ./...`, `make generate-check`, `make frontend-test`, `make benchmark-check`, the footprint and ready-idle checks, `make integration`, and `openspec validate add-managed-tsig-keys --strict`; verify everything passes and record any footprint change in the benchmark evidence.
   - Verified on native Linux (Debian 13 arm64) and in CI; results and footprint changes are in `verification.md`.
 
+## 9. Review fixes
+
+- [x] 9.1 Fail closed on malformed PowerDNS responses: a `null` key or zone list, a zone without an ID, and a metadata response without the `TSIG-ALLOW-AXFR` kind or without an array of values; verify with handler tests showing `503` and no upstream deletion when the delete scan meets each case, and `502` for a malformed transfer-key read.
+- [x] 9.2 Serialize DANS attach, detach, and delete with PostgreSQL advisory locks as in D12, taking every lock and database call of a change on one pooled connection and returning `503` when the lock wait ends; verify with handler tests for the lock order and zone-ID spellings, `503` with no upstream request, and overlapping detaches and a delete racing an attach, plus PostgreSQL tests across two pools and two API instances. The overlap tests fail when the locks are removed.
+- [x] 9.3 Add the nullable `detach_id` to each transfer-key value, and make the console detach only through it, disable detach for values that are not valid key names, and list every value a detach removes; verify with a handler test for a value containing `=` and a Playwright test that the console sends the detach ID.
+- [x] 9.4 Encode list cursors as a version octet, a filter digest, and the DNS wire form of the last key name, and raise the `tsig_key_id` path limit to 2004 characters; verify with wire-form unit and fuzz tests and an HTTP test that pages past the longest key IDs through request validation.
+- [x] 9.5 Make the integration gate pass the AXFR key to `dig` through a mode-0600 key file instead of the command line, and remove the file afterward; verify with `make integration` on both PostgreSQL legs.
+- [x] 9.6 Make the CLI accept only `--server localhost` and reject a `--name-prefix` over 255 characters or a supplied secret over 1024 characters before any request; verify with CLI tests at each boundary.
+- [x] 9.7 Rerun the checks from task 8.1 and record the results in `verification.md`.
+
 ## Workflow follow-up
 
 - Archive the change after the project's review requirements are satisfied.

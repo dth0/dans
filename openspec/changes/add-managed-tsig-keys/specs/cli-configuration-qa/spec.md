@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: CLI manages TSIG keys and transfer keys
-The CLI SHALL provide `tsig-keys` commands to list, get, create, describe, reveal, show usage, and delete keys, and `zones transfer-keys` commands to list, attach, and detach a zone's transfer keys. Every command SHALL use only the public DANS API and the existing output, exit-status, and no-retry rules.
+The CLI SHALL provide `tsig-keys` commands to list, get, create, describe, reveal, show usage, and delete keys, and `zones transfer-keys` commands to list, attach, and detach a zone's transfer keys. Every command SHALL use only the public DANS API and the existing output, exit-status, and no-retry rules. The commands SHALL accept only the server ID `localhost`, and SHALL reject a name prefix over 255 characters or a supplied secret over 1024 characters before sending a request.
 
 #### Scenario: Attach a transfer key from the CLI
 - **WHEN** an operator runs the attach command for an existing key and zone with JSON output
@@ -10,6 +10,10 @@ The CLI SHALL provide `tsig-keys` commands to list, get, create, describe, revea
 #### Scenario: Referenced key deletion is refused
 - **WHEN** an operator runs the delete command with `--confirm` for a key that zones reference
 - **THEN** stderr names the referencing zones, no deletion is sent, and the command exits with code 1
+
+#### Scenario: Unsupported server or over-long input
+- **WHEN** an operator passes a `--server` other than `localhost`, a name prefix over 255 characters, or a secret over 1024 characters
+- **THEN** the command exits with code 2 and sends no request
 
 #### Scenario: Deletion without confirmation
 - **WHEN** an operator runs key deletion or transfer-key detach without `--confirm`

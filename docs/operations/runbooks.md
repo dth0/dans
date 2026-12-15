@@ -158,7 +158,7 @@ A rebind creates a new generation with no inherited delegations. Never reactivat
 
 The DANS TSIG routes and the `dans tsig-keys` and `dans zones transfer-keys` commands guard key deletion with a live reference scan. Direct PowerDNS writes bypass that guard: a key deleted through the PowerDNS-compatible `/tsigkeys` route, or through the PowerDNS API itself, is deleted even while zones list it in `TSIG-ALLOW-AXFR`. PowerDNS keeps those values, so recreating a key with the same name silently restores transfer access for every zone that still lists it.
 
-Direct metadata writes can also race DANS attach and detach. Each DANS change re-reads the list and writes it back in one request, but PowerDNS has no conditional write, so a concurrent `PUT` through the metadata route can overwrite the change or be overwritten by it. DANS never retries either write.
+Direct metadata writes can also race DANS attach and detach. DANS serializes its own attach, detach, and delete operations across every API instance, so they never overwrite each other, but direct writes take no lock. Each DANS change re-reads the list and writes it back in one request, and PowerDNS has no conditional write, so a concurrent `PUT` through the metadata route can overwrite the change or be overwritten by it. DANS never retries either write. A DANS change that waits longer than `database_lock_timeout` for another one returns `503`; read the live list before repeating it.
 
 1. Prefer the DANS routes for TSIG keys and transfer keys. Treat direct writes as an exception and record why one was needed.
 2. Before recreating a key name that was deleted outside DANS, check which zones still reference it:

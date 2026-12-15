@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -96,6 +97,53 @@ func TestTSIGListFindsPrefixBeyondFirstPageAndContinuesCursor(t *testing.T) {
 	want := []string{"k00.", "k01.", "k02.", "k03.", "k04.", "k05."}
 	if !slices.Equal(seen, want) || cursor != "" {
 		t.Errorf("paged ids = %v (cursor %q), want %v", seen, cursor, want)
+	}
+}
+
+func TestTSIGListCursorsForLongestKeyIDsPassRequestValidation(t *testing.T) {
+	t.Parallel()
+	h := newTSIGHarness(t, time.Second)
+	labels := func(fill string) string {
+		return strings.Repeat(strings.Repeat(fill, 63)+".", 3) + strings.Repeat(fill, 60)
+	}
+	// Underscores escape to three characters, \DDD octets to six.
+	names := []string{labels("_") + "a", labels("_") + "b", labels(`\255`) + "a", labels(`\255`) + "b"}
+	for _, name := range names {
+		h.pdns.addKey(name, "hmac-sha256", "a2V5")
+	}
+	validated := newTestContract(t)(h.handler)
+	seen := 0
+	cursor := ""
+	for range len(names) + 1 {
+		path := tsigBase + "/tsig-keys?limit=1"
+		if cursor != "" {
+			path += "&cursor=" + url.QueryEscape(cursor)
+		}
+		response := httptest.NewRecorder()
+		validated.ServeHTTP(response, operatorRequest(http.MethodGet, path, nil))
+		page := decodeTSIGResponse[api.DescribedTSIGKeyPage](t, response, http.StatusOK)
+		seen += len(page.Items)
+		for _, item := range page.Items {
+			// Browsers percent-encode '=' in path segments; Go clients do not.
+			for _, escaped := range []string{url.PathEscape(item.Id), strings.ReplaceAll(url.PathEscape(item.Id), "=", "%3D")} {
+				lookup := httptest.NewRecorder()
+				validated.ServeHTTP(lookup, operatorRequest(http.MethodGet, tsigBase+"/tsig-keys/"+escaped, nil))
+				if lookup.Code != http.StatusOK {
+					t.Errorf("GET listed ID as %d characters = %d; body=%s", len(escaped), lookup.Code, lookup.Body.String())
+				}
+			}
+		}
+		if page.NextCursor.IsNull() {
+			cursor = ""
+			break
+		}
+		cursor = string(nullableValue[api.NullableString](t, page.NextCursor))
+		if len(cursor) > 1024 {
+			t.Fatalf("cursor is %d characters, over the 1,024 limit", len(cursor))
+		}
+	}
+	if seen != len(names) || cursor != "" {
+		t.Errorf("paged %d keys (cursor %q), want %d", seen, cursor, len(names))
 	}
 }
 
@@ -560,6 +608,35 @@ func TestTSIGDetachPreservesOtherValuesAndAllowsDeletedKeys(t *testing.T) {
 	}
 }
 
+func TestTSIGDetachIDTargetsTheLiteralUnresolvedValue(t *testing.T) {
+	t.Parallel()
+	h := newTSIGHarness(t, time.Second)
+	h.pdns.addKey("my_key", "hmac-sha256", "bXlrZXk=")
+	h.pdns.addZone("a.example.")
+	h.pdns.set(func(fake *fakePowerDNS) { fake.metadata["a.example."] = []string{"my_key", "my=5Fkey", "bad..value"} })
+
+	list := decodeTSIGResponse[api.ZoneTransferKeyList](t, h.do(http.MethodGet, "/zones/a.example./transfer-keys", ""), http.StatusOK)
+	if len(list.Items) != 3 {
+		t.Fatalf("list = %+v", list.Items)
+	}
+	live, literal, invalid := list.Items[0], list.Items[1], list.Items[2]
+	if live.Status != "resolved" || nullableValue[api.NullableString](t, live.KeyId) != "my=5Fkey." || nullableValue[api.NullableString](t, live.DetachId) != "my=5Fkey." {
+		t.Errorf("live = %+v", live)
+	}
+	if literal.Status != "unresolved" || !literal.KeyId.IsNull() || nullableValue[api.NullableString](t, literal.DetachId) != "my=3D5fkey." {
+		t.Errorf("literal = %+v", literal)
+	}
+	if invalid.Status != "unresolved" || !invalid.DetachId.IsNull() {
+		t.Errorf("invalid = %+v", invalid)
+	}
+
+	detachID := string(nullableValue[api.NullableString](t, literal.DetachId))
+	decodeTSIGResponse[api.ZoneTransferKeyList](t, h.do(http.MethodDelete, "/zones/a.example./transfer-keys/"+url.PathEscape(detachID), ""), http.StatusOK)
+	if got := h.pdns.transferValues("a.example."); !slices.Equal(got, []string{"my_key", "bad..value"}) {
+		t.Errorf("after detaching the literal value = %v, want the live key kept", got)
+	}
+}
+
 func TestTSIGTransferWritesFailClosedAndAreNotRetried(t *testing.T) {
 	t.Parallel()
 	h := newTSIGHarness(t, time.Second)
@@ -581,6 +658,84 @@ func TestTSIGTransferWritesFailClosedAndAreNotRetried(t *testing.T) {
 	_, outcomes, _ := h.store.snapshot()
 	if writes := h.pdns.writes(); len(writes) != 1 || len(outcomes) != 1 || outcomes[0].Result != "failed" {
 		t.Errorf("writes = %v, outcomes = %+v", writes, outcomes)
+	}
+}
+
+func TestTSIGChangesTakeKeyAndZoneLocks(t *testing.T) {
+	t.Parallel()
+	h := newTSIGHarness(t, time.Second)
+	h.pdns.addKey("xfr-key", "hmac-sha256", "c2VjcmV0")
+	h.pdns.addZone("a.example.")
+	h.do(http.MethodPut, "/zones/a.example./transfer-keys/XFR-KEY", "")
+	h.do(http.MethodDelete, "/zones/A.Example/transfer-keys/xfr-key.", "")
+	h.do(http.MethodDelete, "/zones/=61.example./transfer-keys/xfr-key", "")
+	h.do(http.MethodDelete, "/tsig-keys/Xfr-Key", "")
+	h.do(http.MethodGet, "/zones/a.example./transfer-keys", "")
+	h.do(http.MethodGet, "/tsig-keys/xfr-key/usage", "")
+
+	key, zone := database.TSIGKeyLock("primary", "xfr-key."), database.TSIGZoneLock("primary", "a.example.")
+	want := [][]database.TSIGLock{{key, zone}, {zone}, {zone}, {key}}
+	if got := h.store.requestedLocks(); !slices.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("locks = %v, want attach %v, detaches %v, delete %v", got, want[0], want[1], want[3])
+	}
+	if database.TSIGKeyLock("primary", "a.example.") == zone || database.TSIGZoneLock("other", "a.example.") == zone {
+		t.Error("key, zone, and upstream must not share locks")
+	}
+}
+
+func TestTSIGLockUnavailableFailsWithoutUpstreamWrites(t *testing.T) {
+	t.Parallel()
+	h := newTSIGHarness(t, time.Second)
+	h.pdns.addKey("xfr-key", "hmac-sha256", "c2VjcmV0")
+	h.pdns.addZone("a.example.", "xfr-key")
+	h.store.set(func(store *tsigStoreStub) {
+		store.lockErr = fmt.Errorf("%w: lock timeout", database.ErrTSIGLockUnavailable)
+	})
+	for _, request := range [][2]string{
+		{http.MethodPut, "/zones/a.example./transfer-keys/xfr-key"},
+		{http.MethodDelete, "/zones/a.example./transfer-keys/xfr-key"},
+		{http.MethodDelete, "/tsig-keys/xfr-key"},
+	} {
+		response := h.do(request[0], request[1], "")
+		if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "another TSIG change is in progress") {
+			t.Errorf("%s %s = %d %s", request[0], request[1], response.Code, response.Body.String())
+		}
+	}
+	intents, _, _ := h.store.snapshot()
+	if seen := h.pdns.seen(); len(seen) != 0 || len(intents) != 0 {
+		t.Errorf("PowerDNS requests %v, intents %v without a lock", seen, intents)
+	}
+}
+
+func TestTSIGConcurrentDetachesFromOneZoneBothApply(t *testing.T) {
+	t.Parallel()
+	h := newTSIGHarness(t, 5*time.Second)
+	h.pdns.addZone("a.example.", "first", "second")
+	detach := func(key string) func() int {
+		return func() int { return h.do(http.MethodDelete, "/zones/a.example./transfer-keys/"+key, "").Code }
+	}
+	first, second := overlapTSIGChanges(t, h.pdns, func() bool { return h.store.lockWaiters.Load() > 0 }, detach("first"), detach("second"))
+	if first != http.StatusOK || second != http.StatusOK {
+		t.Fatalf("detach statuses = %d, %d", first, second)
+	}
+	if got := h.pdns.transferValues("a.example."); got != nil {
+		t.Errorf("TSIG-ALLOW-AXFR = %v, want both detachments applied", got)
+	}
+}
+
+func TestTSIGDeleteRacingAttachNeverRemovesAReferencedKey(t *testing.T) {
+	t.Parallel()
+	h := newTSIGHarness(t, 5*time.Second)
+	h.pdns.addKey("xfr-key", "hmac-sha256", "c2VjcmV0")
+	h.pdns.addZone("a.example.")
+	attach := func() int { return h.do(http.MethodPut, "/zones/a.example./transfer-keys/xfr-key", "").Code }
+	remove := func() int { return h.do(http.MethodDelete, "/tsig-keys/xfr-key", "").Code }
+	attached, deleted := overlapTSIGChanges(t, h.pdns, func() bool { return h.store.lockWaiters.Load() > 0 }, attach, remove)
+	if attached != http.StatusOK || deleted != http.StatusConflict {
+		t.Errorf("attach = %d, delete = %d, want 200 and 409", attached, deleted)
+	}
+	if !h.pdns.hasKey("xfr-key") || !slices.Equal(h.pdns.transferValues("a.example."), []string{"xfr-key"}) {
+		t.Errorf("key present %v, TSIG-ALLOW-AXFR %v", h.pdns.hasKey("xfr-key"), h.pdns.transferValues("a.example."))
 	}
 }
 
@@ -663,6 +818,64 @@ func TestTSIGDeleteRefusesReferencedKey(t *testing.T) {
 	}
 	if writes := h.pdns.writes(); len(writes) != 0 {
 		t.Errorf("delete after incomplete scan: %v", writes)
+	}
+}
+
+func TestTSIGDeleteFailsClosedOnMalformedScanResponses(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name  string
+		apply func(*fakePowerDNS)
+	}{
+		{"null zone list", func(fake *fakePowerDNS) { fake.rawZones = "null" }},
+		{"object zone list", func(fake *fakePowerDNS) { fake.rawZones = "{}" }},
+		{"null key list", func(fake *fakePowerDNS) { fake.rawKeys = "null" }},
+		{"empty metadata object", func(fake *fakePowerDNS) { fake.rawMetadata["b.example."] = "{}" }},
+		{"metadata of another kind", func(fake *fakePowerDNS) {
+			fake.rawMetadata["b.example."] = `{"kind":"ALLOW-AXFR-FROM","metadata":[],"type":"Metadata"}`
+		}},
+		{"null metadata values", func(fake *fakePowerDNS) {
+			fake.rawMetadata["b.example."] = `{"kind":"TSIG-ALLOW-AXFR","metadata":null,"type":"Metadata"}`
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newTSIGHarness(t, time.Second)
+			h.pdns.addKey("xfr-key", "hmac-sha256", "c2VjcmV0")
+			h.pdns.addZone("a.example.")
+			h.pdns.addZone("b.example.", "xfr-key")
+			h.pdns.set(tt.apply)
+			if response := h.do(http.MethodGet, "/tsig-keys/xfr-key/usage", ""); response.Code != http.StatusServiceUnavailable {
+				t.Errorf("usage = %d, want 503; body=%s", response.Code, response.Body.String())
+			}
+			if response := h.do(http.MethodDelete, "/tsig-keys/xfr-key", ""); response.Code != http.StatusServiceUnavailable {
+				t.Errorf("delete = %d, want 503; body=%s", response.Code, response.Body.String())
+			}
+			intents, _, _ := h.store.snapshot()
+			if writes := h.pdns.writes(); len(writes) != 0 || len(intents) != 0 || !h.pdns.hasKey("xfr-key") {
+				t.Errorf("deletion proceeded: writes %v intents %v", writes, intents)
+			}
+		})
+	}
+}
+
+func TestTSIGTransferKeysRejectMalformedMetadata(t *testing.T) {
+	t.Parallel()
+	h := newTSIGHarness(t, time.Second)
+	h.pdns.addKey("xfr-key", "hmac-sha256", "c2VjcmV0")
+	h.pdns.addZone("a.example.", "other")
+	h.pdns.set(func(fake *fakePowerDNS) { fake.rawMetadata["a.example."] = "{}" })
+	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+		path := "/zones/a.example./transfer-keys"
+		if method != http.MethodGet {
+			path += "/xfr-key"
+		}
+		if response := h.do(method, path, ""); response.Code != http.StatusBadGateway {
+			t.Errorf("%s = %d, want 502; body=%s", method, response.Code, response.Body.String())
+		}
+	}
+	if writes := h.pdns.writes(); len(writes) != 0 {
+		t.Errorf("malformed metadata led to writes: %v", writes)
 	}
 }
 

@@ -25,23 +25,120 @@ const maxInputBytes = 3 * 4 * 255
 // printable ASCII and every literal '.' or '\' inside a label written as \DDD.
 // A missing trailing dot is implied. '=' has no special meaning here.
 func Canonical(name string) (string, error) {
-	if name == "" || len(name) > maxInputBytes || strings.ContainsAny(name, "\x00\r\n") {
+	labels, err := parse(name)
+	if err != nil {
+		return "", err
+	}
+	return format(labels), nil
+}
+
+// Wire returns the DNS wire form of a key name, length-prefixed labels and a
+// final zero octet, with ASCII letters lowercased. It is at most 255 octets.
+func Wire(name string) ([]byte, error) {
+	labels, err := parse(name)
+	if err != nil {
+		return nil, err
+	}
+	wire := make([]byte, 0, maxWireOctets)
+	for _, label := range labels {
+		wire = append(wire, byte(len(label)))
+		for _, c := range label {
+			wire = append(wire, lower(c))
+		}
+	}
+	return append(wire, 0), nil
+}
+
+// FromWire returns the canonical name of a DNS wire-form name. It accepts
+// only a complete name of at least one label with nothing after the root.
+func FromWire(wire []byte) (string, error) {
+	if len(wire) > maxWireOctets {
 		return "", ErrInvalid
 	}
-	var out strings.Builder
+	var labels [][]byte
+	for i := 0; i < len(wire); {
+		length := int(wire[i])
+		if length == 0 {
+			if i != len(wire)-1 || len(labels) == 0 {
+				return "", ErrInvalid
+			}
+			return format(labels), nil
+		}
+		if length > 63 || i+1+length > len(wire) {
+			return "", ErrInvalid
+		}
+		labels = append(labels, wire[i+1:i+1+length])
+		i += 1 + length
+	}
+	return "", ErrInvalid
+}
+
+const maxWireOctets = 255
+
+// parse splits a presentation-format name into its raw label octets and
+// checks the DNS label and name length limits.
+func parse(name string) ([][]byte, error) {
+	if name == "" || len(name) > maxInputBytes || strings.ContainsAny(name, "\x00\r\n") {
+		return nil, ErrInvalid
+	}
+	var labels [][]byte
 	label := make([]byte, 0, 63)
-	labels, wire := 0, 1
+	wire := 1
 	flush := func() error {
 		if len(label) == 0 || len(label) > 63 {
 			return ErrInvalid
 		}
-		if wire += 1 + len(label); wire > 255 {
+		if wire += 1 + len(label); wire > maxWireOctets {
 			return ErrInvalid
 		}
+		labels = append(labels, label)
+		label = make([]byte, 0, 63)
+		return nil
+	}
+	for i := 0; i < len(name); i++ {
+		switch c := name[i]; c {
+		case '\\':
+			if i+3 < len(name) && isDigit(name[i+1]) && isDigit(name[i+2]) && isDigit(name[i+3]) {
+				value := int(name[i+1]-'0')*100 + int(name[i+2]-'0')*10 + int(name[i+3]-'0')
+				if value > 255 {
+					return nil, ErrInvalid
+				}
+				label = append(label, byte(value))
+				i += 3
+				continue
+			}
+			if i+1 == len(name) {
+				return nil, ErrInvalid
+			}
+			i++
+			label = append(label, name[i])
+		case '.':
+			if err := flush(); err != nil {
+				return nil, err
+			}
+		default:
+			label = append(label, c)
+		}
+	}
+	if len(label) != 0 {
+		if err := flush(); err != nil {
+			return nil, err
+		}
+	}
+	if len(labels) == 0 {
+		return nil, ErrInvalid
+	}
+	return labels, nil
+}
+
+// format writes labels in canonical presentation form.
+func format(labels [][]byte) string {
+	var out strings.Builder
+	for _, label := range labels {
 		for _, c := range label {
 			switch {
 			case c >= 'A' && c <= 'Z':
-				out.WriteByte(c + ('a' - 'A'))
+				out.WriteByte(lower(c))
 			case c >= 0x21 && c <= 0x7e && c != '.' && c != '\\':
 				out.WriteByte(c)
 			default:
@@ -52,44 +149,15 @@ func Canonical(name string) (string, error) {
 			}
 		}
 		out.WriteByte('.')
-		label = label[:0]
-		labels++
-		return nil
 	}
-	for i := 0; i < len(name); i++ {
-		switch c := name[i]; c {
-		case '\\':
-			if i+3 < len(name) && isDigit(name[i+1]) && isDigit(name[i+2]) && isDigit(name[i+3]) {
-				value := int(name[i+1]-'0')*100 + int(name[i+2]-'0')*10 + int(name[i+3]-'0')
-				if value > 255 {
-					return "", ErrInvalid
-				}
-				label = append(label, byte(value))
-				i += 3
-				continue
-			}
-			if i+1 == len(name) {
-				return "", ErrInvalid
-			}
-			i++
-			label = append(label, name[i])
-		case '.':
-			if err := flush(); err != nil {
-				return "", err
-			}
-		default:
-			label = append(label, c)
-		}
+	return out.String()
+}
+
+func lower(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		return c + ('a' - 'A')
 	}
-	if len(label) != 0 {
-		if err := flush(); err != nil {
-			return "", err
-		}
-	}
-	if labels == 0 {
-		return "", ErrInvalid
-	}
-	return out.String(), nil
+	return c
 }
 
 // DecodeID returns the canonical key name for a PowerDNS key ID, a DANS route

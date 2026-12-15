@@ -45,6 +45,17 @@ type TSIGStore interface {
 	RecordDNSOutcome(context.Context, database.DNSOutcomeInput) (database.DNSOutcome, error)
 	RecordTSIGKeyCreateOutcome(context.Context, database.Actor, database.DNSOutcomeInput, database.TSIGKeyDescriptionInput) (database.DNSOutcome, error)
 	RecordTSIGKeyDeleteOutcome(context.Context, database.DNSOutcomeInput, string, string, bool) (database.DNSOutcome, error)
+	// WithTSIGLocks runs fn while holding locks, in order, across every API
+	// instance. fn makes all of its store calls through the store it receives.
+	WithTSIGLocks(context.Context, []database.TSIGLock, func(TSIGStore) error) error
+}
+
+// databaseTSIGStore runs each locked change on the connection holding its
+// locks.
+type databaseTSIGStore struct{ *database.Store }
+
+func (store databaseTSIGStore) WithTSIGLocks(ctx context.Context, locks []database.TSIGLock, fn func(TSIGStore) error) error {
+	return store.Store.WithTSIGLocks(ctx, locks, func(locked *database.Store) error { return fn(databaseTSIGStore{locked}) })
 }
 
 // TSIGHandler implements the DANS TSIG key and transfer-key operations. Keys,
@@ -98,7 +109,7 @@ func (h *TSIGHandler) listKeys(ctx context.Context, request api.ListTSIGKeyDescr
 	if err != nil {
 		return api.DescribedTSIGKeyPage{}, err
 	}
-	keys, rows, err := h.keysAndDescriptions(ctx, actor)
+	keys, rows, err := h.keysAndDescriptions(ctx, h.store, actor)
 	if err != nil {
 		return api.DescribedTSIGKeyPage{}, err
 	}
@@ -402,19 +413,31 @@ func (h *TSIGHandler) DeleteDescribedTSIGKey(ctx context.Context, request api.De
 	return api.DeleteDescribedTSIGKey204Response{}, nil
 }
 
-// deleteKey returns the referencing zones when it refuses the deletion.
+// deleteKey returns the referencing zones when it refuses the deletion. It
+// holds the key's lock from the scan through the deletion, so an attachment
+// made through DANS cannot land in between.
 func (h *TSIGHandler) deleteKey(ctx context.Context, serverID, rawID string) ([]api.TSIGZoneReference, error) {
 	actor, name, err := h.operatorKey(ctx, serverID, rawID)
 	if err != nil {
 		return nil, err
 	}
+	var references []api.TSIGZoneReference
+	err = h.withLocks(ctx, []database.TSIGLock{database.TSIGKeyLock(h.upstreamID, name)}, func(store TSIGStore) error {
+		var err error
+		references, err = h.deleteUnreferencedKey(ctx, store, actor, name)
+		return err
+	})
+	return references, err
+}
+
+func (h *TSIGHandler) deleteUnreferencedKey(ctx context.Context, store TSIGStore, actor database.Actor, name string) ([]api.TSIGZoneReference, error) {
 	references, _, err := h.scanReferences(ctx, name)
 	if err != nil || len(references) != 0 {
 		return references, err
 	}
 	id := tsigKeyID(name)
 	digest := sha256.Sum256(nil)
-	intent, err := h.store.CreateDNSIntent(ctx, actor, database.DNSIntentInput{
+	intent, err := store.CreateDNSIntent(ctx, actor, database.DNSIntentInput{
 		Action: "dans.tsig_key.delete", TargetKind: database.TSIGKeyTargetKind, TargetID: database.TSIGKeyTarget(h.upstreamID, name),
 		RequestDigest: digest[:], Deadline: mutationDeadline(ctx, h.timeout),
 	})
@@ -429,7 +452,7 @@ func (h *TSIGHandler) deleteKey(ctx context.Context, serverID, rawID string) ([]
 	})
 	if err != nil {
 		metadata.SetUpstreamOutcome("transport_error")
-		recordIntentOutcome(ctx, h.timeout, h.store, h.auditFailures, intent, database.DNSOutcomeInput{Result: "unknown", ResponseClass: "transport_error"})
+		recordIntentOutcome(ctx, h.timeout, store, h.auditFailures, intent, database.DNSOutcomeInput{Result: "unknown", ResponseClass: "transport_error"})
 		return nil, err
 	}
 	metadata.SetUpstreamOutcome("response")
@@ -442,7 +465,7 @@ func (h *TSIGHandler) deleteKey(ctx context.Context, serverID, rawID string) ([]
 	}
 	outcomeCtx, cancel := outcomeContext(ctx, h.timeout)
 	defer cancel()
-	if _, err := h.store.RecordTSIGKeyDeleteOutcome(outcomeCtx, database.DNSOutcomeInput{
+	if _, err := store.RecordTSIGKeyDeleteOutcome(outcomeCtx, database.DNSOutcomeInput{
 		IntentEventID: intent.EventID, OperationID: intent.OperationID,
 		Result: result, ResponseClass: responseClass, ResponseCode: &status,
 	}, h.upstreamID, name, removed); err != nil {
@@ -472,7 +495,7 @@ func (h *TSIGHandler) listTransferKeys(ctx context.Context, serverID, zoneID str
 	if err != nil {
 		return api.ZoneTransferKeyList{}, err
 	}
-	keys, rows, err := h.keysAndDescriptions(ctx, actor)
+	keys, rows, err := h.keysAndDescriptions(ctx, h.store, actor)
 	if err != nil {
 		return api.ZoneTransferKeyList{}, err
 	}
@@ -498,18 +521,36 @@ func (h *TSIGHandler) DetachZoneTransferKey(ctx context.Context, request api.Det
 }
 
 // changeTransferKey re-reads TSIG-ALLOW-AXFR, merges one key while keeping
-// every other value, and writes the result once. A concurrent direct PowerDNS
-// write between the read and the write can be overwritten; it is never retried.
+// every other value, and writes the result once. The zone's lock serializes
+// DANS changes to its values, and an attachment also holds the key's lock so
+// the key cannot be deleted through DANS before the write. A direct PowerDNS
+// write between the read and the write takes no lock and can be overwritten;
+// it is never retried.
 func (h *TSIGHandler) changeTransferKey(ctx context.Context, serverID, zoneID, rawID string, attach bool) (api.ZoneTransferKeyList, error) {
 	actor, name, err := h.operatorKey(ctx, serverID, rawID)
 	if err != nil {
 		return api.ZoneTransferKeyList{}, err
 	}
+	locks := []database.TSIGLock{database.TSIGZoneLock(h.upstreamID, tsigZoneLockName(zoneID))}
+	if attach {
+		// Every lock order puts a key before a zone, so changes cannot deadlock.
+		locks = append([]database.TSIGLock{database.TSIGKeyLock(h.upstreamID, name)}, locks...)
+	}
+	var list api.ZoneTransferKeyList
+	err = h.withLocks(ctx, locks, func(store TSIGStore) error {
+		var err error
+		list, err = h.changeLockedTransferKey(ctx, store, actor, zoneID, name, attach)
+		return err
+	})
+	return list, err
+}
+
+func (h *TSIGHandler) changeLockedTransferKey(ctx context.Context, store TSIGStore, actor database.Actor, zoneID, name string, attach bool) (api.ZoneTransferKeyList, error) {
 	values, err := h.readTransferValues(ctx, zoneID)
 	if err != nil {
 		return api.ZoneTransferKeyList{}, err
 	}
-	keys, rows, err := h.keysAndDescriptions(ctx, actor)
+	keys, rows, err := h.keysAndDescriptions(ctx, store, actor)
 	if err != nil {
 		return api.ZoneTransferKeyList{}, err
 	}
@@ -531,13 +572,23 @@ func (h *TSIGHandler) changeTransferKey(ctx context.Context, serverID, zoneID, r
 			return transferKeyList(zoneID, values, keys, rows), nil
 		}
 	}
-	if err := h.writeTransferValues(ctx, actor, action, zoneID, name, changed); err != nil {
+	if err := h.writeTransferValues(ctx, store, actor, action, zoneID, name, changed); err != nil {
 		return api.ZoneTransferKeyList{}, err
 	}
 	return transferKeyList(zoneID, changed, keys, rows), nil
 }
 
-func (h *TSIGHandler) writeTransferValues(ctx context.Context, actor database.Actor, action, zoneID, keyName string, values []string) error {
+// withLocks runs fn under locks and reports a lock another change holds past
+// the wait limit as a retryable unavailability.
+func (h *TSIGHandler) withLocks(ctx context.Context, locks []database.TSIGLock, fn func(TSIGStore) error) error {
+	err := h.store.WithTSIGLocks(ctx, locks, fn)
+	if errors.Is(err, database.ErrTSIGLockUnavailable) {
+		return httpapi.NewDetailedError(httpapi.KindUnavailable, err, "another TSIG change is in progress; retry later")
+	}
+	return err
+}
+
+func (h *TSIGHandler) writeTransferValues(ctx context.Context, store TSIGStore, actor database.Actor, action, zoneID, keyName string, values []string) error {
 	kind := transferKeyMetadataKind
 	var encoded []byte
 	if len(values) != 0 {
@@ -548,7 +599,7 @@ func (h *TSIGHandler) writeTransferValues(ctx context.Context, actor database.Ac
 		}
 	}
 	digest := sha256.Sum256(encoded)
-	intent, err := h.store.CreateDNSIntent(ctx, actor, database.DNSIntentInput{
+	intent, err := store.CreateDNSIntent(ctx, actor, database.DNSIntentInput{
 		Action: action, TargetKind: "powerdns_zone", TargetID: h.upstreamID + ":" + zoneID,
 		Details: map[string]string{"tsig_key_id": keyName}, RequestDigest: digest[:], Deadline: mutationDeadline(ctx, h.timeout),
 	})
@@ -566,14 +617,14 @@ func (h *TSIGHandler) writeTransferValues(ctx context.Context, actor database.Ac
 	})
 	if err != nil {
 		metadata.SetUpstreamOutcome("transport_error")
-		recordIntentOutcome(ctx, h.timeout, h.store, h.auditFailures, intent, database.DNSOutcomeInput{Result: "unknown", ResponseClass: "transport_error"})
+		recordIntentOutcome(ctx, h.timeout, store, h.auditFailures, intent, database.DNSOutcomeInput{Result: "unknown", ResponseClass: "transport_error"})
 		return err
 	}
 	metadata.SetUpstreamOutcome("response")
 	_, _ = readBounded(response, upstream.MaxProbeBytes)
 	status := response.StatusCode
 	result, responseClass := classifyMutationResponse(status)
-	recordIntentOutcome(ctx, h.timeout, h.store, h.auditFailures, intent, database.DNSOutcomeInput{Result: result, ResponseClass: responseClass, ResponseCode: &status})
+	recordIntentOutcome(ctx, h.timeout, store, h.auditFailures, intent, database.DNSOutcomeInput{Result: result, ResponseClass: responseClass, ResponseCode: &status})
 	if result != "succeeded" {
 		return upstreamFailure(status)
 	}
@@ -601,6 +652,10 @@ func (h *TSIGHandler) scanReferences(ctx context.Context, name string) ([]api.TS
 	var zones []api.Zone
 	if err := json.Unmarshal(body, &zones); err != nil {
 		return nil, nil, incompleteScan(err, status)
+	}
+	// JSON null decodes to a nil slice; only an array lists the zones.
+	if zones == nil {
+		return nil, nil, incompleteScan(errors.New("PowerDNS zone list is not an array"), status)
 	}
 	referenced := make([]bool, len(zones))
 	group, groupCtx := errgroup.WithContext(scanCtx)
@@ -655,12 +710,11 @@ func (h *TSIGHandler) readTransferValues(ctx context.Context, zoneID string) ([]
 	default:
 		return nil, httpapi.NewError(httpapi.KindBadGateway, fmt.Errorf("PowerDNS metadata read status %d", status))
 	}
+	// PowerDNS answers with the requested kind and an array, empty when the
+	// zone has no values; anything else is not a reading of TSIG-ALLOW-AXFR.
 	var metadata api.Metadata
-	if err := json.Unmarshal(body, &metadata); err != nil {
+	if err := json.Unmarshal(body, &metadata); err != nil || metadata.Kind == nil || !strings.EqualFold(*metadata.Kind, transferKeyMetadataKind) || metadata.Metadata == nil {
 		return nil, httpapi.NewError(httpapi.KindBadGateway, errors.New("PowerDNS metadata response is invalid"))
-	}
-	if metadata.Metadata == nil {
-		return []string{}, nil
 	}
 	return *metadata.Metadata, nil
 }
@@ -673,7 +727,7 @@ func (h *TSIGHandler) listUpstreamKeys(ctx context.Context) ([]upstreamTSIGKey, 
 		return nil, err
 	}
 	var listed []api.TSIGKey
-	if status != http.StatusOK || json.Unmarshal(body, &listed) != nil {
+	if status != http.StatusOK || json.Unmarshal(body, &listed) != nil || listed == nil {
 		return nil, httpapi.NewError(httpapi.KindBadGateway, fmt.Errorf("PowerDNS TSIG key list status %d", status))
 	}
 	keys := make([]upstreamTSIGKey, 0, len(listed))
@@ -704,8 +758,8 @@ func (h *TSIGHandler) listUpstreamKeys(ctx context.Context) ([]upstreamTSIGKey, 
 	return keys, nil
 }
 
-func (h *TSIGHandler) keysAndDescriptions(ctx context.Context, actor database.Actor) ([]upstreamTSIGKey, []database.TsigKeyDescription, error) {
-	rows, err := h.store.ListTSIGKeyDescriptions(ctx, actor, h.upstreamID)
+func (h *TSIGHandler) keysAndDescriptions(ctx context.Context, store TSIGStore, actor database.Actor) ([]upstreamTSIGKey, []database.TsigKeyDescription, error) {
+	rows, err := store.ListTSIGKeyDescriptions(ctx, actor, h.upstreamID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -862,10 +916,16 @@ func transferKeyList(zoneID string, values []string, keys []upstreamTSIGKey, row
 	for index, value := range values {
 		item := api.ZoneTransferKey{
 			Value: value, Status: api.ZoneTransferKeyStatus("unresolved"),
-			KeyId: nullable.NewNullNullable[api.NullableString](), Name: nullable.NewNullNullable[api.NullableString](),
-			Algorithm: nullable.NewNullNullable[api.NullableString](), Description: nullable.NewNullNullable[api.NullableString](),
+			KeyId: nullable.NewNullNullable[api.NullableString](), DetachId: nullable.NewNullNullable[api.NullableString](),
+			Name: nullable.NewNullNullable[api.NullableString](), Algorithm: nullable.NewNullNullable[api.NullableString](),
+			Description: nullable.NewNullNullable[api.NullableString](),
 		}
 		name, parsed := transferValueKey(value)
+		if parsed {
+			// The detach route decodes =XX escapes, so the raw value would
+			// address a different key when it contains '='.
+			item.DetachId = nullable.NewNullableWithValue(api.NullableString(tsigKeyID(name)))
+		}
 		if key, ok := findTSIGKey(keys, name); parsed && ok {
 			item.Status = api.ZoneTransferKeyStatus("resolved")
 			item.KeyId = nullable.NewNullableWithValue(api.NullableString(tsigKeyID(key.Canonical)))

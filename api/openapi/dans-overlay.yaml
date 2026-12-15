@@ -1907,8 +1907,8 @@ actions:
             name: tsig_key_id
             in: path
             required: true
-            description: "PowerDNS key ID as listed (for example my=5Fkey.), or the key name (my_key or my_key.). Escapes may use either hex case; names match case-insensitively. The limit covers a 255-octet name with every octet escaped and percent-encoded (%3DXX)."
-            schema: {type: string, minLength: 1, maxLength: 1275}
+            description: "PowerDNS key ID as listed (for example my=5Fkey.), or the key name (my_key or my_key.). Escapes may use either hex case; names match case-insensitively. The limit covers the longest listed ID, a 255-octet name whose 250 label octets are each written as \\DDD and escaped (=5CDDD), with every = percent-encoded (%3D5CDDD)."
+            schema: {type: string, minLength: 1, maxLength: 2004}
           TransferZoneID:
             name: zone_id
             in: path
@@ -2020,11 +2020,12 @@ actions:
           ZoneTransferKey:
             type: object
             additionalProperties: false
-            required: [value, status, key_id, name, algorithm, description]
+            required: [value, status, key_id, detach_id, name, algorithm, description]
             properties:
               value: {type: string, description: The TSIG-ALLOW-AXFR value exactly as stored.}
               status: {type: string, enum: [resolved, unresolved]}
               key_id: {$ref: "#/components/schemas/NullableString"}
+              detach_id: {$ref: "#/components/schemas/NullableString"}
               name: {$ref: "#/components/schemas/NullableString"}
               algorithm: {$ref: "#/components/schemas/NullableString"}
               description: {$ref: "#/components/schemas/NullableString"}

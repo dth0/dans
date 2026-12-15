@@ -49,3 +49,14 @@ The zone detail page SHALL show its live transfer keys with descriptions and unr
 #### Scenario: Non-operator views a zone
 - **WHEN** a non-operator opens zone detail
 - **THEN** the console shows no transfer-key panel or TSIG data
+
+### Requirement: Transfer-key detach targets the stored value
+The console SHALL detach a transfer-key value only through its detach ID, and the detach confirmation SHALL list every value it removes. A value without a detach ID SHALL be shown as not a valid key name and MUST NOT offer detach.
+
+#### Scenario: Detach a value containing an equals sign
+- **WHEN** an operator detaches the unresolved value `my=5Fkey` from a zone that also lists `my_key`
+- **THEN** the console sends that value's detach ID and the key `my_key` stays attached
+
+#### Scenario: Value that is not a valid key name
+- **WHEN** the zone's metadata contains a value that is not a valid key name
+- **THEN** the console shows it as unresolved and not a valid key name, and offers no detach for it

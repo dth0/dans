@@ -31,6 +31,7 @@ major_minor=${postgres_image#postgres:}
 project=dans-qa-$(printf '%s' "$major_minor" | tr . -)-$$
 work=$(mktemp -d "${TMPDIR:-/tmp}/dans-qa.XXXXXX")
 chmod 700 "$work"
+axfr_key_file=$work/axfr.key
 log_dir=${DANS_QA_LOG_DIR:-$work/logs}
 export POSTGRES_IMAGE=$postgres_image
 export DANS_IMAGE=dans-integration:$project
@@ -79,6 +80,7 @@ cleanup() {
 		docker image rm "$target_image" "$previous_image" >/dev/null 2>&1 || true
 	fi
 	rm -rf "$work/powerdns"
+	rm -f "$axfr_key_file"
 	if [ -z "${DANS_QA_LOG_DIR:-}" ]; then
 		rm -rf "$work"
 	fi
@@ -620,8 +622,11 @@ jq -e '.kind == "ALLOW-AXFR-FROM" and .metadata == ["192.0.2.0/24"]' "$work/http
 
 # Managed TSIG keys through the CLI: signed transfers, the reference guard,
 # keys written through the PowerDNS routes, and secret-free evidence.
+# The secret goes through an owner-only key file, never dig's command line.
 signed_axfr() {
-	dig @127.0.0.1 -p "$dns_port" +time=5 +tries=1 -y "hmac-sha256:$1:$2" "$forward_zone_id" AXFR 2>&1 || true
+	(umask 077 && printf 'key "%s" {\n\talgorithm hmac-sha256;\n\tsecret "%s";\n};\n' "$1" "$2" >"$axfr_key_file")
+	dig @127.0.0.1 -p "$dns_port" +time=5 +tries=1 -k "$axfr_key_file" "$forward_zone_id" AXFR 2>&1 || true
+	rm -f "$axfr_key_file"
 }
 tsig_created=$(cli dans-a "$operator_token" tsig-keys create --name tsig-gate --description 'Integration secondary')
 printf '%s' "$tsig_created" | jq -e '.id == "tsig-gate." and .algorithm == "hmac-sha256" and .description == "Integration secondary" and .description_recorded == true' >/dev/null || fail 'DANS TSIG key creation did not record its description'

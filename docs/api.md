@@ -206,7 +206,7 @@ GET /api/v1/dans/servers/localhost/tsig-keys?limit=2
 ```
 
 ```json
-{"items":[{"algorithm":null,"description":"Removed through PowerDNS","description_created_at":"2026-03-01T12:00:00Z","description_created_by":"00000000-0000-4000-8000-000000000010","description_updated_at":"2026-03-01T12:00:00Z","description_updated_by":"00000000-0000-4000-8000-000000000010","id":"gone-key.","name":"gone-key","status":"orphaned"},{"algorithm":"hmac-sha512","description":null,"description_created_at":null,"description_created_by":null,"description_updated_at":null,"description_updated_by":null,"id":"legacy-key.","name":"legacy-key","status":"undescribed"}],"next_cursor":"eyJ2IjoxLCJmIjoiekhyNFFIaEN4eTAxU1k0ZyIsImEiOiJsZWdhY3kta2V5LiJ9"}
+{"items":[{"algorithm":null,"description":"Removed through PowerDNS","description_created_at":"2026-03-01T12:00:00Z","description_created_by":"00000000-0000-4000-8000-000000000010","description_updated_at":"2026-03-01T12:00:00Z","description_updated_by":"00000000-0000-4000-8000-000000000010","id":"gone-key.","name":"gone-key","status":"orphaned"},{"algorithm":"hmac-sha512","description":null,"description_created_at":null,"description_created_by":null,"description_updated_at":null,"description_updated_by":null,"id":"legacy-key.","name":"legacy-key","status":"undescribed"}],"next_cursor":"Asx6-EB4QsctNUmOIApsZWdhY3kta2V5AA"}
 ```
 
 ### Creating and describing keys
@@ -241,7 +241,7 @@ If PowerDNS reports an existing key with that name, DANS returns `409` and leave
 
 ### Transfer keys
 
-`GET /zones/{zone_id}/transfer-keys` reads the zone's `TSIG-ALLOW-AXFR` metadata live. A missing kind is an empty list. Each value is reported exactly as stored and resolved against the current keys; values that match no key are `unresolved`.
+`GET /zones/{zone_id}/transfer-keys` reads the zone's `TSIG-ALLOW-AXFR` metadata live. A missing kind is an empty list. Each value is reported exactly as stored and resolved against the current keys; values that match no key are `unresolved`. `detach_id` is the key ID that detaches exactly that value: the value read literally as a key name, then escaped. It equals `key_id` for resolved values. The unresolved value `my=5Fkey` has the detach ID `my=3D5fkey.`, so detaching it never removes the key `my_key`, whose ID `my=5Fkey.` differs. A value that is not a valid key name has a `null` `detach_id` and cannot be detached through DANS. A metadata response that does not name `TSIG-ALLOW-AXFR` with an array of values is an upstream error (`502`).
 
 `PUT /zones/{zone_id}/transfer-keys/{tsig_key_id}` checks that the key exists, re-reads the metadata, and adds the key while keeping every other value, including unresolved ones. `DELETE` on the same path removes the key the same way and does not require the key to exist, so references to deleted keys can be cleaned up. Values are key names, not escaped IDs, and are compared ignoring case and the trailing dot, so `my_key` matches the key with ID `my=5Fkey.`. When the list would not change, the route returns `200` without a write. Otherwise DANS records a `dans.zone_transfer_key.attach` or `.detach` intent targeting the zone, with the key ID in its details, and sends one metadata `PUT`, or one metadata `DELETE` when a detach empties the list. Both routes return the resulting list and are never retried:
 
@@ -250,7 +250,7 @@ PUT /api/v1/dans/servers/localhost/zones/a.example./transfer-keys/XFR-KEY
 ```
 
 ```json
-{"items":[{"algorithm":null,"description":null,"key_id":null,"name":null,"status":"unresolved","value":"Ghost-Key."},{"algorithm":"hmac-sha256","description":"Secondary transfers","key_id":"xfr-key.","name":"xfr-key","status":"resolved","value":"xfr-key"}],"zone_id":"a.example."}
+{"items":[{"algorithm":null,"description":null,"detach_id":"ghost-key.","key_id":null,"name":null,"status":"unresolved","value":"Ghost-Key."},{"algorithm":"hmac-sha256","description":"Secondary transfers","detach_id":"xfr-key.","key_id":"xfr-key.","name":"xfr-key","status":"resolved","value":"xfr-key"}],"zone_id":"a.example."}
 ```
 
 Attaching a key that does not exist returns `409` without a metadata write:
@@ -259,11 +259,17 @@ Attaching a key that does not exist returns `409` without a metadata write:
 {"error":"conflict","errors":["the TSIG key does not exist"]}
 ```
 
-PowerDNS has no conditional metadata write. An attach or detach is not atomic with a concurrent write through the PowerDNS-compatible metadata route, and the later write wins.
+DANS serializes its own transfer-key and key-deletion changes across every API instance with PostgreSQL advisory locks. An attach holds the key and then the zone, a detach holds the zone, and a delete holds the key from its reference scan through its deletion. Two DANS detaches from one zone therefore both apply, and a delete never removes a key that a concurrent DANS attach is referencing. A change that cannot take its locks within `database_lock_timeout` (2 seconds by default) returns `503` and sends no upstream request:
+
+```json
+{"error":"service unavailable","errors":["another TSIG change is in progress; retry later"]}
+```
+
+The locks do not cover the PowerDNS-compatible TSIG and metadata routes or writes made directly to PowerDNS. PowerDNS has no conditional metadata write, so an attach or detach is not atomic with such a write, and the later write wins.
 
 ### Usage and guarded deletion
 
-`GET /tsig-keys/{tsig_key_id}/usage` and `DELETE /tsig-keys/{tsig_key_id}` share one reference scan. It lists the current zones from PowerDNS, then reads each zone's `TSIG-ALLOW-AXFR`, at most 8 reads at a time within the request deadline. A zone count of N costs N + 1 upstream reads, about 401 at the 400-zone capacity target, so both routes run only on demand. The scan fails closed: if any zone read fails or the deadline expires, the route returns `503` instead of an incomplete answer:
+`GET /tsig-keys/{tsig_key_id}/usage` and `DELETE /tsig-keys/{tsig_key_id}` share one reference scan. It lists the current zones from PowerDNS, then reads each zone's `TSIG-ALLOW-AXFR`, at most 8 reads at a time within the request deadline. A zone count of N costs N + 1 upstream reads, about 401 at the 400-zone capacity target, so both routes run only on demand. The scan fails closed: if the key or zone list is not an array, a zone read fails or returns a malformed response, or the deadline expires, the route returns `503` instead of an incomplete answer:
 
 ```json
 {"error":"service unavailable","errors":["the zone reference scan did not complete; retry later"]}

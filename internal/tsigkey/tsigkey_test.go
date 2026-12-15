@@ -1,6 +1,7 @@
 package tsigkey
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 	"testing"
@@ -85,6 +86,71 @@ func TestEncodedIDsDecodeToTheirName(t *testing.T) {
 			t.Errorf("DecodeID(EncodeID(%q)) = %q, %v", canonical, decoded, err)
 		}
 	}
+}
+
+func TestWireForm(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		wire []byte
+	}{
+		{"xfr-key", []byte("\x07xfr-key\x00")},
+		{"My_Key.Example.", []byte("\x06my_key\x07example\x00")},
+		{`a\046b`, []byte("\x03a.b\x00")},
+		{`ghost\032key`, []byte("\x09ghost key\x00")},
+	} {
+		wire, err := Wire(tt.name)
+		if err != nil || !bytes.Equal(wire, tt.wire) {
+			t.Errorf("Wire(%q) = %q, %v; want %q", tt.name, wire, err, tt.wire)
+		}
+		canonical, _ := Canonical(tt.name)
+		if got, err := FromWire(tt.wire); err != nil || got != canonical {
+			t.Errorf("FromWire(%q) = %q, %v; want %q", tt.wire, got, err, canonical)
+		}
+	}
+	longest := strings.Repeat(strings.Repeat("\xff", 63)+".", 3) + strings.Repeat("\xff", 61)
+	if wire, err := Wire(longest); err != nil || len(wire) != 255 {
+		t.Errorf("Wire(longest) = %d octets, %v; want 255", len(wire), err)
+	}
+	for _, wire := range [][]byte{
+		nil, {0}, []byte("\x01a"), []byte("\x01a\x00\x00"), []byte("\x02a\x00"),
+		append([]byte{64}, append(bytes.Repeat([]byte("a"), 64), 0)...),
+		append(bytes.Repeat(append([]byte{63}, bytes.Repeat([]byte("a"), 63)...), 4), 0),
+	} {
+		if got, err := FromWire(wire); !errors.Is(err, ErrInvalid) {
+			t.Errorf("FromWire(%q) = %q, %v; want ErrInvalid", wire, got, err)
+		}
+	}
+}
+
+func FuzzWireRoundTrip(f *testing.F) {
+	for _, seed := range []string{"xfr-key", "My_Key.", `a\046b`, `x\255y`, "a=b", strings.Repeat("_", 63) + "." + strings.Repeat("_", 61)} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, name string) {
+		canonical, err := Canonical(name)
+		if err != nil {
+			if _, wireErr := Wire(name); wireErr == nil {
+				t.Fatalf("Wire accepted %q, which Canonical rejects", name)
+			}
+			return
+		}
+		wire, err := Wire(name)
+		if err != nil || len(wire) > 255 {
+			t.Fatalf("Wire(%q) = %d octets, %v", name, len(wire), err)
+		}
+		decoded, err := FromWire(wire)
+		if err != nil || decoded != canonical {
+			t.Fatalf("FromWire(Wire(%q)) = %q, %v; want %q", name, decoded, err, canonical)
+		}
+		if again, err := Wire(decoded); err != nil || !bytes.Equal(again, wire) {
+			t.Fatalf("Wire(%q) = %q, %v; want %q", decoded, again, err, wire)
+		}
+		if fromID, err := DecodeID(EncodeID(canonical)); err != nil || fromID != canonical {
+			t.Fatalf("DecodeID(EncodeID(%q)) = %q, %v", canonical, fromID, err)
+		}
+	})
 }
 
 func TestCanonicalTreatsEqualsSignLiterally(t *testing.T) {

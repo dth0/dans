@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/ncode/dans/api"
@@ -53,6 +54,15 @@ func transferValueIs(value, name string) bool {
 	return ok && got == name
 }
 
+// tsigZoneLockName names a zone's transfer-key lock. PowerDNS decodes zone
+// IDs as it decodes key IDs, so every spelling of a zone ID shares one name.
+func tsigZoneLockName(zoneID string) string {
+	if name, err := tsigkey.DecodeID(zoneID); err == nil {
+		return name
+	}
+	return zoneID
+}
+
 func zoneSortKey(name string) string {
 	if parsed, err := dnsname.Parse(name); err == nil {
 		return parsed.String()
@@ -73,46 +83,52 @@ func tsigCreateDigest(name, algorithm, description string, secretSupplied bool) 
 	return digest[:]
 }
 
-type tsigCursor struct {
-	Version int    `json:"v"`
-	Filter  string `json:"f"`
-	After   string `json:"a"`
-}
+// A cursor is the raw URL-safe Base64 of a version octet, the filter digest,
+// and the wire form of the last listed key name. Escaped key IDs can be six
+// characters per name octet, so the wire form keeps every cursor within the
+// API's 1,024-character limit: at most 1+12+255 octets, 358 characters.
+const (
+	tsigCursorVersion      = 2
+	tsigCursorFilterOctets = 12
+)
 
-func tsigFilterDigest(prefix string) string {
+func tsigFilterDigest(prefix string) []byte {
 	digest := sha256.Sum256([]byte("tsig-keys\x00" + strings.ToLower(prefix)))
-	return base64.RawURLEncoding.EncodeToString(digest[:12])
+	return digest[:tsigCursorFilterOctets]
 }
 
+// encodeTSIGCursor encodes the position after a key ID as the list reports it.
 func encodeTSIGCursor(prefix, after string) (string, error) {
-	raw, err := json.Marshal(tsigCursor{Version: 1, Filter: tsigFilterDigest(prefix), After: after})
+	name, err := tsigkey.DecodeID(after)
+	if err != nil || tsigKeyID(name) != after {
+		return "", fmt.Errorf("TSIG cursor: %q is not a reported key ID", after)
+	}
+	wire, err := tsigkey.Wire(name)
 	if err != nil {
 		return "", err
 	}
+	raw := append(append([]byte{tsigCursorVersion}, tsigFilterDigest(prefix)...), wire...)
 	return base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
 // decodeTSIGCursor returns the last key ID of the previous page, in the
 // escaped form the list reports; the cursor is bound to the name prefix it
-// was issued for.
+// was issued for and must be in the one form encodeTSIGCursor produces.
 func decodeTSIGCursor(value *api.Cursor, prefix string) (string, error) {
 	if value == nil {
 		return "", nil
 	}
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(*value)
+	header := 1 + tsigCursorFilterOctets
+	if err != nil || len(raw) <= header || raw[0] != tsigCursorVersion || !bytes.Equal(raw[1:header], tsigFilterDigest(prefix)) {
+		return "", database.ErrInvalid
+	}
+	name, err := tsigkey.FromWire(raw[header:])
 	if err != nil {
 		return "", database.ErrInvalid
 	}
-	var cursor tsigCursor
-	if err := json.Unmarshal(raw, &cursor); err != nil {
+	if wire, err := tsigkey.Wire(name); err != nil || !bytes.Equal(wire, raw[header:]) {
 		return "", database.ErrInvalid
 	}
-	canonical, err := json.Marshal(cursor)
-	if err != nil || !bytes.Equal(raw, canonical) || cursor.Version != 1 || cursor.Filter != tsigFilterDigest(prefix) {
-		return "", database.ErrInvalid
-	}
-	if name, err := tsigkey.DecodeID(cursor.After); err != nil || tsigKeyID(name) != cursor.After {
-		return "", database.ErrInvalid
-	}
-	return cursor.After, nil
+	return tsigKeyID(name), nil
 }

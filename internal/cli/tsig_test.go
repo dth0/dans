@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -391,6 +392,12 @@ func TestTSIGInputsServerWouldRejectSendNoRequest(t *testing.T) {
 		{"unknown algorithm", create("--algorithm", "hmac-sha224"), ""},
 		{"NUL in create description", []string{"tsig-keys", "create", "--name", "secondary.example.", "--description", "a\x00b"}, ""},
 		{"NUL in describe description", []string{"tsig-keys", "describe", "secondary.example.", "--description", "a\x00b"}, ""},
+		{"secret longer than 1024 characters", create(), longTSIGSecret(1028)},
+		{"name prefix longer than 255 characters", []string{"tsig-keys", "list", "--name-prefix", strings.Repeat("é", 256)}, ""},
+		{"non-localhost server for key list", []string{"tsig-keys", "list", "--server", "other"}, ""},
+		{"non-localhost server for key create", create("--server", "other"), ""},
+		{"non-localhost server for key get", []string{"tsig-keys", "get", "secondary.example.", "--server", "other"}, ""},
+		{"non-localhost server for transfer keys", []string{"zones", "transfer-keys", "list", "example.", "--server", "other"}, ""},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -403,8 +410,43 @@ func TestTSIGInputsServerWouldRejectSendNoRequest(t *testing.T) {
 			if code != 2 || stdout != "" {
 				t.Fatalf("code=%d stdout=%q stderr=%q, want exit 2", code, stdout, stderr)
 			}
-			if strings.Contains(stderr, looseSecret) {
+			if strings.Contains(stderr, looseSecret) || (test.env != "" && strings.Contains(stderr, test.env)) {
 				t.Fatal("secret appeared on stderr")
+			}
+		})
+	}
+}
+
+// longTSIGSecret returns strict Base64 of exactly length characters, a
+// multiple of four.
+func longTSIGSecret(length int) string {
+	return base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x5a}, length/4*3))
+}
+
+func TestTSIGInputLimitsAcceptTheirBoundaries(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		env  string
+	}{
+		{"1024-character secret", []string{"tsig-keys", "create", "--name", "secondary.example.", "--description", "Transfers"}, longTSIGSecret(1024)},
+		{"255-character name prefix", []string{"tsig-keys", "list", "--name-prefix", strings.Repeat("é", 255)}, ""},
+		{"explicit localhost server", []string{"tsig-keys", "get", "secondary.example.", "--server", "localhost"}, ""},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("DANS_TSIG_SECRET", test.env)
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
+				writer.Header().Set("Content-Type", "application/json")
+				writer.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = io.WriteString(writer, `{"error":"unavailable"}`)
+			}))
+			defer server.Close()
+			code, _, stderr := runTSIGTest(t, server, test.args...)
+			if code != 1 || requests.Load() != 1 {
+				t.Fatalf("code=%d requests=%d stderr=%q, want one request", code, requests.Load(), stderr)
 			}
 		})
 	}

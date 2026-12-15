@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"strings"
 	"testing"
@@ -161,11 +162,6 @@ func TestTSIGCursorIsBoundToPrefix(t *testing.T) {
 	if _, err := decodeTSIGCursor(&cursor, "other"); !errors.Is(err, database.ErrInvalid) {
 		t.Errorf("decode other prefix error = %v", err)
 	}
-	for _, bad := range []string{"", "!!", "e30", cursor + "A"} {
-		if _, err := decodeTSIGCursor(&bad, "XFR"); !errors.Is(err, database.ErrInvalid) {
-			t.Errorf("decode %q error = %v", bad, err)
-		}
-	}
 	escaped, err := encodeTSIGCursor("my", "my=5Fkey.")
 	if err != nil {
 		t.Fatalf("encode escaped: %v", err)
@@ -173,14 +169,32 @@ func TestTSIGCursorIsBoundToPrefix(t *testing.T) {
 	if after, err := decodeTSIGCursor(&escaped, "my"); err != nil || after != "my=5Fkey." {
 		t.Errorf("decode escaped ID cursor = %q, %v", after, err)
 	}
-	for _, after := range []string{"my=5fkey.", "my_key.", "my=ZZ."} {
-		altered, err := encodeTSIGCursor("my", after)
-		if err != nil {
-			t.Fatalf("encode %q: %v", after, err)
+	for _, after := range []string{"my=5fkey.", "my_key.", "my=ZZ.", "MY=5Fkey."} {
+		if _, err := encodeTSIGCursor("my", after); err == nil {
+			t.Errorf("encode cursor after unreported ID %q succeeded", after)
 		}
-		if _, err := decodeTSIGCursor(&altered, "my"); !errors.Is(err, database.ErrInvalid) {
-			t.Errorf("cursor after %q error = %v, want ErrInvalid", after, err)
+	}
+	header := append([]byte{tsigCursorVersion}, tsigFilterDigest("XFR")...)
+	crafted := func(parts ...[]byte) string {
+		return base64.RawURLEncoding.EncodeToString(bytes.Join(append([][]byte{header}, parts...), nil))
+	}
+	oldVersion := base64.RawURLEncoding.EncodeToString(append(append([]byte{1}, tsigFilterDigest("XFR")...), []byte("\x05xfr-b\x00")...))
+	for _, bad := range []string{
+		"", "!!", "e30", cursor + "A", cursor + "=", oldVersion,
+		crafted(), crafted([]byte("\x05XFR-B\x00")), crafted([]byte("\x05xfr-b")), crafted([]byte("\x05xfr-b\x00\x00")), crafted([]byte{0}),
+	} {
+		if _, err := decodeTSIGCursor(&bad, "XFR"); !errors.Is(err, database.ErrInvalid) {
+			t.Errorf("decode %q error = %v", bad, err)
 		}
+	}
+	if valid := crafted([]byte("\x05xfr-b\x00")); valid != cursor {
+		t.Errorf("cursor = %q, want the documented layout %q", cursor, valid)
+	}
+	// The longest key ID escapes every octet; its cursor stays compact.
+	longest := strings.Repeat(strings.Repeat("\\255", 63)+".", 3) + strings.Repeat("\\255", 61) + "."
+	longestCursor, err := encodeTSIGCursor("", tsigKeyID(longest))
+	if err != nil || len(longestCursor) > 358 {
+		t.Errorf("longest cursor = %d characters, %v; want at most 358", len(longestCursor), err)
 	}
 	if after, err := decodeTSIGCursor(nil, "x"); err != nil || after != "" {
 		t.Errorf("nil cursor = %q, %v", after, err)

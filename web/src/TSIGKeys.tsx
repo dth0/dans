@@ -756,6 +756,20 @@ function KeyPicker({
   );
 }
 
+const undetachable =
+  "This value is not a valid key name and cannot be detached through DANS.";
+
+// sameKey lists the stored values one detach removes: every value that names
+// the same key, whatever its spelling.
+function sameKey(
+  live: ZoneTransferKeyList | null,
+  item: ZoneTransferKey,
+): string[] {
+  return (live?.items || [])
+    .filter((other) => other.detach_id === item.detach_id)
+    .map((other) => other.value);
+}
+
 export function TransferKeys({ zoneId }: { zoneId: string }) {
   const [live, setLive] = useState<ZoneTransferKeyList | null>(null),
     [error, setError] = useState(""),
@@ -817,7 +831,11 @@ export function TransferKeys({ zoneId }: { zoneId: string }) {
               id: "status",
               header: "Status",
               cell: (item) =>
-                item.status === "unresolved" ? "Unresolved" : "Resolved",
+                item.status === "resolved"
+                  ? "Resolved"
+                  : item.detach_id
+                    ? "Unresolved"
+                    : "Unresolved · not a valid key name",
             },
             {
               id: "description",
@@ -835,6 +853,7 @@ export function TransferKeys({ zoneId }: { zoneId: string }) {
               cell: (item) => (
                 <Button
                   ariaLabel={"Detach " + item.value}
+                  disabled={!item.detach_id}
                   onClick={() => setDetaching(item)}
                 >
                   Detach
@@ -864,9 +883,12 @@ export function TransferKeys({ zoneId }: { zoneId: string }) {
             title="Detach transfer key"
             close={() => setDetaching(null)}
             action={async () => {
+              // Only detach_id addresses the stored value: the route decodes
+              // =XX escapes, so a raw value can name a different key.
+              if (!detaching.detach_id) throw new Error(undetachable);
               const result = await detachZoneTransferKey(
                 zoneId,
-                detaching.key_id || detaching.value,
+                detaching.detach_id,
               );
               if (!result?.items) throw new APIError(incomplete, 200, true);
               setLive(result);
@@ -877,7 +899,12 @@ export function TransferKeys({ zoneId }: { zoneId: string }) {
             }}
           >
             Detach {detaching.value}? Secondaries using it will lose transfer
-            access. Other values, including unresolved values, are preserved.{" "}
+            access.{" "}
+            {sameKey(live, detaching).length > 1 &&
+              "This removes every value naming the same key: " +
+                sameKey(live, detaching).join(", ") +
+                ". "}
+            Other values, including unresolved values, are preserved.{" "}
             {transferWarning}
           </ConfirmAction>
         )}

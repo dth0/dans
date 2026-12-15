@@ -63,12 +63,12 @@
         }
       },
       "TSIGKeyID": {
-        "description": "PowerDNS key ID as listed (for example my=5Fkey.), or the key name (my_key or my_key.). Escapes may use either hex case; names match case-insensitively. The limit covers a 255-octet name with every octet escaped and percent-encoded (%3DXX).",
+        "description": "PowerDNS key ID as listed (for example my=5Fkey.), or the key name (my_key or my_key.). Escapes may use either hex case; names match case-insensitively. The limit covers the longest listed ID, a 255-octet name whose 250 label octets are each written as \\DDD and escaped (=5CDDD), with every = percent-encoded (%3D5CDDD).",
         "in": "path",
         "name": "tsig_key_id",
         "required": true,
         "schema": {
-          "maxLength": 1275,
+          "maxLength": 2004,
           "minLength": 1,
           "type": "string"
         }
@@ -2255,6 +2255,9 @@
           "description": {
             "$ref": "#/components/schemas/NullableString"
           },
+          "detach_id": {
+            "$ref": "#/components/schemas/NullableString"
+          },
           "key_id": {
             "$ref": "#/components/schemas/NullableString"
           },
@@ -2277,6 +2280,7 @@
           "value",
           "status",
           "key_id",
+          "detach_id",
           "name",
           "algorithm",
           "description"

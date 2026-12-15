@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -105,16 +106,23 @@ type fakePowerDNS struct {
 	abortDelete   bool
 	failMetadata  map[string]int
 	metadataDelay time.Duration
-	inflight      int
-	maxInflight   int
-	generated     int
-	events        *eventLog
-	server        *httptest.Server
+	// Raw bodies replace the modeled 200 responses of the key list, the
+	// zone list, and per-zone metadata reads.
+	rawKeys     string
+	rawZones    string
+	rawMetadata map[string]string
+	// gate, when set, runs before each request is served.
+	gate        func(method, path string)
+	inflight    int
+	maxInflight int
+	generated   int
+	events      *eventLog
+	server      *httptest.Server
 }
 
 func newFakePowerDNS(t *testing.T, events *eventLog) *fakePowerDNS {
 	t.Helper()
-	fake := &fakePowerDNS{keys: map[string]fakeTSIGKey{}, metadata: map[string][]string{}, failMetadata: map[string]int{}, events: events}
+	fake := &fakePowerDNS{keys: map[string]fakeTSIGKey{}, metadata: map[string][]string{}, failMetadata: map[string]int{}, rawMetadata: map[string]string{}, events: events}
 	fake.server = httptest.NewServer(fake)
 	t.Cleanup(fake.server.Close)
 	return fake
@@ -211,10 +219,15 @@ func (fake *fakePowerDNS) ServeHTTP(w http.ResponseWriter, request *http.Request
 	if fake.events != nil {
 		fake.events.add("upstream " + request.Method + " " + path)
 	}
+	gate := fake.gate
 	fake.mu.Unlock()
+	if gate != nil {
+		gate(request.Method, path)
+	}
 
 	const metadataSuffix = "/metadata/" + transferKeyMetadataKind
 	switch {
+	case path == "/tsigkeys" && request.Method == http.MethodGet && fake.raw(w, func() string { return fake.rawKeys }):
 	case path == "/tsigkeys" && request.Method == http.MethodGet:
 		fake.mu.Lock()
 		listed := []map[string]string{}
@@ -231,6 +244,7 @@ func (fake *fakePowerDNS) ServeHTTP(w http.ResponseWriter, request *http.Request
 		fake.serveCreate(w, body)
 	case strings.HasPrefix(path, "/tsigkeys/"):
 		fake.serveKey(w, request, strings.TrimPrefix(path, "/tsigkeys/"))
+	case path == "/zones" && request.Method == http.MethodGet && fake.raw(w, func() string { return fake.rawZones }):
 	case path == "/zones" && request.Method == http.MethodGet:
 		fake.mu.Lock()
 		zones := []map[string]string{}
@@ -348,6 +362,7 @@ func (fake *fakePowerDNS) serveMetadata(w http.ResponseWriter, request *http.Req
 		writeFakeJSON(w, http.StatusNotFound, map[string]string{"error": "Could not find domain"})
 	case request.Method == http.MethodGet && failure != 0:
 		writeFakeJSON(w, failure, map[string]string{"error": "failed"})
+	case request.Method == http.MethodGet && fake.raw(w, func() string { return fake.rawMetadata[zone] }):
 	case request.Method != http.MethodGet && writeStatus != 0:
 		writeFakeJSON(w, writeStatus, map[string]string{"error": "rejected"})
 	case request.Method == http.MethodGet:
@@ -376,6 +391,71 @@ func (fake *fakePowerDNS) serveMetadata(w http.ResponseWriter, request *http.Req
 	}
 }
 
+// holdFirstWrite holds the next PowerDNS write until release is called;
+// arrived closes when that write reaches PowerDNS.
+func (fake *fakePowerDNS) holdFirstWrite() (arrived <-chan struct{}, release func()) {
+	reached, released := make(chan struct{}), make(chan struct{})
+	var hold, open sync.Once
+	fake.set(func(fake *fakePowerDNS) {
+		fake.gate = func(method, _ string) {
+			if method == http.MethodGet {
+				return
+			}
+			held := false
+			hold.Do(func() { held = true; close(reached) })
+			if held {
+				<-released
+			}
+		}
+	})
+	return reached, func() { open.Do(func() { close(released) }) }
+}
+
+// overlapTSIGChanges starts first, holds its PowerDNS write, then starts
+// second and releases the write once second waits for a lock or finishes.
+// Without serialization, second reads the state first is about to replace.
+func overlapTSIGChanges(t *testing.T, fake *fakePowerDNS, waiting func() bool, first, second func() int) (int, int) {
+	t.Helper()
+	arrived, release := fake.holdFirstWrite()
+	defer release()
+	firstDone, secondDone := make(chan int, 1), make(chan int, 1)
+	go func() { firstDone <- first() }()
+	select {
+	case <-arrived:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first change never wrote to PowerDNS")
+	}
+	go func() { secondDone <- second() }()
+	secondStatus, finished := 0, false
+	for deadline := time.Now().Add(5 * time.Second); !finished && !waiting() && time.Now().Before(deadline); {
+		select {
+		case secondStatus = <-secondDone:
+			finished = true
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	release()
+	firstStatus := <-firstDone
+	if !finished {
+		secondStatus = <-secondDone
+	}
+	return firstStatus, secondStatus
+}
+
+// raw writes a configured raw 200 body and reports whether it did.
+func (fake *fakePowerDNS) raw(w http.ResponseWriter, body func() string) bool {
+	fake.mu.Lock()
+	value := body()
+	fake.mu.Unlock()
+	if value == "" {
+		return false
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.WriteString(w, value)
+	return true
+}
+
 func writeFakeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -398,12 +478,50 @@ type tsigStoreStub struct {
 	intentErr  error
 	outcomeErr error
 	revealErr  error
-	sequence   int
-	events     *eventLog
+	lockErr    error
+	// Locks are real so overlapping requests serialize as they would in
+	// PostgreSQL; lockRequests records each request's locks in order.
+	locks        map[database.TSIGLock]*sync.Mutex
+	lockRequests [][]database.TSIGLock
+	lockWaiters  atomic.Int32
+	sequence     int
+	events       *eventLog
 }
 
 func newTSIGStoreStub(events *eventLog) *tsigStoreStub {
-	return &tsigStoreStub{rows: map[string]database.TsigKeyDescription{}, events: events}
+	return &tsigStoreStub{rows: map[string]database.TsigKeyDescription{}, locks: map[database.TSIGLock]*sync.Mutex{}, events: events}
+}
+
+func (store *tsigStoreStub) WithTSIGLocks(_ context.Context, locks []database.TSIGLock, fn func(TSIGStore) error) error {
+	store.mu.Lock()
+	store.lockRequests = append(store.lockRequests, slices.Clone(locks))
+	err := store.lockErr
+	mutexes := make([]*sync.Mutex, len(locks))
+	for index, lock := range locks {
+		if store.locks[lock] == nil {
+			store.locks[lock] = &sync.Mutex{}
+		}
+		mutexes[index] = store.locks[lock]
+	}
+	store.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	for _, mutex := range mutexes {
+		if !mutex.TryLock() {
+			store.lockWaiters.Add(1)
+			mutex.Lock()
+			store.lockWaiters.Add(-1)
+		}
+		defer mutex.Unlock()
+	}
+	return fn(store)
+}
+
+func (store *tsigStoreStub) requestedLocks() [][]database.TSIGLock {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	return slices.Clone(store.lockRequests)
 }
 
 func tsigTime(value time.Time) pgtype.Timestamptz {

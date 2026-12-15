@@ -4,11 +4,19 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ncode/dans/api"
 	"github.com/ncode/dans/internal/database"
 	"github.com/ncode/dans/internal/tsigkey"
 	"github.com/spf13/cobra"
+)
+
+// The API's request limits, checked before sending: the secret is ASCII
+// Base64, so its length in bytes is its length in characters.
+const (
+	maxTSIGNamePrefix = 255
+	maxTSIGSecret     = 1024
 )
 
 func newTSIGKeysCommand(options Options) *cobra.Command {
@@ -26,7 +34,10 @@ func newTSIGKeysCommand(options Options) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			server, err := serverID(cmd)
+			if prefix != nil && utf8.RuneCountInString(*prefix) > maxTSIGNamePrefix {
+				return invocationFailure(fmt.Errorf("--name-prefix must be at most %d characters", maxTSIGNamePrefix))
+			}
+			server, err := tsigServerID(cmd)
 			if err != nil {
 				return err
 			}
@@ -77,7 +88,10 @@ func newTSIGKeysCommand(options Options) *cobra.Command {
 			if err != nil {
 				return invocationFailure(err)
 			}
-			server, err := serverID(cmd)
+			if secret != nil && len(*secret) > maxTSIGSecret {
+				return invocationFailure(fmt.Errorf("TSIG secret must be at most %d characters", maxTSIGSecret))
+			}
+			server, err := tsigServerID(cmd)
 			if err != nil {
 				return err
 			}
@@ -159,7 +173,7 @@ func runTSIGKeyCommand(cmd *cobra.Command, options Options, key, operation strin
 	if err != nil {
 		return err
 	}
-	server, err := serverID(cmd)
+	server, err := tsigServerID(cmd)
 	if err != nil {
 		return err
 	}
@@ -223,6 +237,19 @@ func runTSIGKeyCommand(cmd *cobra.Command, options Options, key, operation strin
 	}
 }
 
+// tsigServerID accepts only localhost, the one PowerDNS server whose keys
+// DANS manages.
+func tsigServerID(cmd *cobra.Command) (string, error) {
+	server, err := serverID(cmd)
+	if err != nil {
+		return "", err
+	}
+	if server != "localhost" {
+		return "", invocationFailure(fmt.Errorf("--server must be localhost"))
+	}
+	return server, nil
+}
+
 func tsigDescriptionFlag(cmd *cobra.Command) (string, error) {
 	value, err := cmd.Flags().GetString("description")
 	if err != nil {
@@ -271,7 +298,7 @@ func newZoneTransferKeysCommand(options Options) *cobra.Command {
 						return err
 					}
 				}
-				server, err := serverID(cmd)
+				server, err := tsigServerID(cmd)
 				if err != nil {
 					return err
 				}
