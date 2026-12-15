@@ -31,7 +31,11 @@ major_minor=${postgres_image#postgres:}
 project=dans-qa-$(printf '%s' "$major_minor" | tr . -)-$$
 work=$(mktemp -d "${TMPDIR:-/tmp}/dans-qa.XXXXXX")
 chmod 700 "$work"
-axfr_key_file=$work/axfr.key
+# Ubuntu's AppArmor profile for dig reads -k key files only from non-hidden
+# paths under $HOME, so the AXFR key file cannot live in $work.
+axfr_key_dir=$(mktemp -d "${HOME:?}/dans-qa-axfr.XXXXXX")
+chmod 700 "$axfr_key_dir"
+axfr_key_file=$axfr_key_dir/axfr.key
 log_dir=${DANS_QA_LOG_DIR:-$work/logs}
 export POSTGRES_IMAGE=$postgres_image
 export DANS_IMAGE=dans-integration:$project
@@ -80,7 +84,7 @@ cleanup() {
 		docker image rm "$target_image" "$previous_image" >/dev/null 2>&1 || true
 	fi
 	rm -rf "$work/powerdns"
-	rm -f "$axfr_key_file"
+	rm -rf "$axfr_key_dir"
 	if [ -z "${DANS_QA_LOG_DIR:-}" ]; then
 		rm -rf "$work"
 	fi

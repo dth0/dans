@@ -48,7 +48,9 @@ In the VM, the highest single sample across the gate's instances was 30,980 KiB.
 
 ## Review fixes
 
-The fixes for the review on ncode/dans#21 (tasks 9.1 to 9.6) were verified on 2026-12-15 in the same VM, with Go 1.26.11 and Node 24.24.0. The checks ran on a copy of the working tree on top of `1b5a4dd`, with every change staged. CI has not run on these fixes yet.
+The fixes for the review on ncode/dans#21 (tasks 9.1 to 9.6) were verified on 2026-12-15 in the same VM, with Go 1.26.11 and Node 24.24.0. The checks ran on a copy of the working tree on top of `1b5a4dd`, with every change staged.
+
+CI run `49548977637` on `a70fb65` failed both integration legs at the first signed AXFR. GitHub's `ubuntu-latest` runner now has Ubuntu 26.04, whose AppArmor profile for `dig` reads `-k` key files only from non-hidden paths under `$HOME`, so `dig` could not read the key file in the gate's temporary directory and sent the transfer unsigned. Loading that profile in the VM reproduced the failure. The key file now lives in a private directory under `$HOME`; with that change the gate passes in the VM under the profile, and a CI run on the fork (`49566633598`) passed every Linux job.
 
 Footprint, against `47eb6de` and the first verification at `f87b2f2`:
 
