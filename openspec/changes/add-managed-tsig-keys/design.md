@@ -92,7 +92,7 @@ DELETE /zones/{zone_id}/transfer-keys/{tsig_key_id}    detachZoneTransferKey
 
 ### D5. Attach and detach
 1. Take the locks from D12: the zone's lock, and for attach the key's lock first.
-2. Read `TSIG-ALLOW-AXFR`. PowerDNS answers a kind that was never set with that kind and an empty array, so any response without the kind or without an array of values is an upstream error (`502`).
+2. Read `TSIG-ALLOW-AXFR`. PowerDNS answers a kind that was never set with that kind and an empty array, so any response without the kind, without an array of values, or with a `null` value is an upstream error (`502`).
 3. For attach, check that the key is in the current upstream key list.
 4. Compare values as canonical key names, ignoring case and normalizing the trailing dot (metadata values are key names such as `my_key`, not escaped IDs), and merge the change while preserving every other value, including unresolved ones.
 5. If the list does not change, return `200` with no write.
@@ -108,7 +108,7 @@ Alternative considered: setting `master_tsig_key_ids` through `PUT /zones/{id}`.
 ### D6. Reference scan
 1. List the current zones from PowerDNS (`GET /zones`). DANS does not use the browse index for this, because the index can lag behind PowerDNS and the guard needs the current state.
 2. Read each zone's `TSIG-ALLOW-AXFR` with bounded concurrency (8) within the request deadline.
-3. If any read fails or returns a malformed response, if the key or zone list is not an array, or if the deadline is reached, report the scan as incomplete with `503`.
+3. If any read fails or returns a malformed response (including a `null` metadata value), if the key or zone list is not an array or contains `null`, or if the deadline is reached, report the scan as incomplete with `503`.
 
 The usage route and the delete guard share this code.
 
@@ -152,10 +152,10 @@ Key targets use target kind `tsig_key` with target ID `upstream:powerdns_key_id`
 - ADR-0014 records the TSIG lock exception to ADR-0009.
 
 ### D12. Serializing DANS TSIG changes
-Attach, detach, and delete each read PowerDNS state and then write it, so two DANS requests could interleave. Two detaches from one zone could each drop the other's removal, and a delete could scan, find no reference, and remove a key that a concurrent attach was about to reference. DANS serializes these operations with PostgreSQL session advisory locks, so the guarantee holds across every API instance that shares the database. ADR-0014 records this narrow exception to ADR-0009.
+Attach, detach, and delete each read PowerDNS state and then write it, so two DANS requests could interleave. Two detaches from one zone could each drop the other's removal, and a delete could scan, find no reference, and remove a key that a concurrent attach was about to reference. Description rows are matched by key name, so a delete's outcome could also remove the description of a key recreated between its upstream `DELETE` and its outcome, and an orphan removal could remove a description written for a key recreated after it read the key list. DANS serializes these operations with PostgreSQL session advisory locks, so the guarantee holds across every API instance that shares the database. ADR-0014 records this narrow exception to ADR-0009.
 
 - **Lock keys.** A key lock covers one canonical key name on one upstream, and a zone lock covers one zone on one upstream. The lock key is the first 8 octets of a SHA-256 digest over the lock kind, the upstream, and the lowercased name. The zone name is the zone ID decoded the way PowerDNS decodes it, so every spelling of a zone ID shares a lock. A hash collision only serializes more.
-- **Which operations lock.** Attach holds the key lock, then the zone lock. Detach holds the zone lock. Delete holds the key lock from the reference scan through the upstream `DELETE`. Every order takes a key before a zone, so the locks cannot deadlock. Reads, creation, reveal, and description changes take no lock.
+- **Which operations lock.** Attach holds the key lock, then the zone lock. Detach holds the zone lock. Delete holds the key lock from the reference scan through the upstream `DELETE` and its outcome, which removes the description. Creation holds the key lock from its intent through its outcome, and a description change or orphan-description removal holds it from its key-list read through its row write, so a delete's outcome never removes the description of a key recreated or described in between. Every order takes a key before a zone, so the locks cannot deadlock. Reads, usage, and reveal take no lock.
 - **One connection.** A change acquires one pooled connection, takes its locks there, and makes every database call of the change on that connection. Its audit transactions still commit independently, before and after the upstream request. A waiting request never needs a second connection, so waiters cannot starve the holder. The locks are released when the change ends. If a release fails, DANS closes the connection, which ends the session and frees its locks.
 - **Bounded waits.** A wait ends at the connection's `lock_timeout` (`database_lock_timeout`, 2 seconds by default) or at the request deadline. DANS then returns `503` with `another TSIG change is in progress; retry later` and sends no upstream request.
 - **Scope.** The locks cover only the DANS TSIG operations. The PowerDNS-compatible TSIG and metadata routes and direct PowerDNS writes take no lock and can still race these operations.

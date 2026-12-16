@@ -119,7 +119,7 @@ DANS SHALL report a zone's transfer keys from its current `TSIG-ALLOW-AXFR` meta
 - **THEN** detaching with the unresolved value's detach ID removes only that value and keeps `my_key`
 
 #### Scenario: Malformed metadata response
-- **WHEN** PowerDNS answers a metadata read without the `TSIG-ALLOW-AXFR` kind or with `null` values
+- **WHEN** PowerDNS answers a metadata read without the `TSIG-ALLOW-AXFR` kind, with `null` values, or with a `null` element among the values
 - **THEN** DANS returns an upstream error and changes nothing
 
 ### Requirement: Attach and detach transfer keys
@@ -142,7 +142,7 @@ DANS SHALL attach a current key to, or detach a key from, a zone by re-reading `
 - **THEN** DANS returns success with the current list and sends no metadata write
 
 ### Requirement: DANS serializes its own TSIG changes
-DANS SHALL serialize its attach, detach, and delete operations that touch the same zone or key, across every API instance sharing its database. A delete SHALL stay serialized from its reference scan through its upstream deletion. When a change cannot be serialized within the database lock wait, DANS MUST return `503 Service Unavailable` and send no upstream request.
+DANS SHALL serialize its TSIG key, description, attach, detach, and delete operations that touch the same zone or key, across every API instance sharing its database. Each SHALL stay serialized from its first upstream request through its outcome, and a delete from its reference scan. When a change cannot be serialized within the database lock wait, DANS MUST return `503 Service Unavailable` and send no upstream request.
 
 #### Scenario: Concurrent detaches from one zone
 - **WHEN** two operators detach different keys from one zone at the same time, through the same or different DANS instances
@@ -153,9 +153,22 @@ DANS SHALL serialize its attach, detach, and delete operations that touch the sa
 - **THEN** either the attach is refused because the key no longer exists, or the delete is refused with that zone listed
 - **AND** no DANS attach leaves a deleted key referenced
 
+#### Scenario: Delete races a recreation
+- **WHEN** an operator deletes a key while another operator recreates a key with the same name and a new description through DANS
+- **THEN** after both succeed, the recreated key keeps its new description
+
+#### Scenario: Orphan removal races a recreation
+- **WHEN** an operator removes an orphaned description while another operator recreates that key with a new description through DANS
+- **THEN** after both succeed, the recreated key keeps its new description
+
+#### Scenario: Description change races a delete
+- **WHEN** an operator changes a key's description while another operator deletes that key through DANS
+- **THEN** after both succeed, no description remains for the deleted key
+
 #### Scenario: Change already in progress
 - **WHEN** a change cannot be serialized before the database lock wait ends
 - **THEN** DANS returns `503 Service Unavailable` and sends no upstream request
+
 ### Requirement: Transfer-key changes are not atomic with direct PowerDNS writes
 DANS MUST describe the read-merge-write of attach and detach as unable to prevent a concurrent metadata write made directly to PowerDNS or through the PowerDNS-compatible routes from being overwritten. DANS MUST NOT retry a transfer-key write automatically.
 
@@ -164,7 +177,7 @@ DANS MUST describe the read-merge-write of attach and detach as unable to preven
 - **THEN** DANS reports only the outcome it observed and does not retry or reconcile automatically
 
 ### Requirement: Reference usage view
-DANS SHALL report the zones whose current `TSIG-ALLOW-AXFR` references a given key name by reading every current zone's metadata on demand. If any required read fails or returns a malformed response, including a key or zone list that is not an array, DANS MUST report the result as incomplete rather than as unreferenced.
+DANS SHALL report the zones whose current `TSIG-ALLOW-AXFR` references a given key name by reading every current zone's metadata on demand. If any required read fails or returns a malformed response, including a key or zone list that is not an array or contains `null` and a metadata value that is `null`, DANS MUST report the result as incomplete rather than as unreferenced.
 
 #### Scenario: Key used by two zones
 - **WHEN** an operator requests usage for a key attached to two zones
@@ -175,7 +188,7 @@ DANS SHALL report the zones whose current `TSIG-ALLOW-AXFR` references a given k
 - **THEN** DANS returns an error and does not report the key as unreferenced
 
 #### Scenario: Malformed scan response
-- **WHEN** PowerDNS answers the zone list with `null`, or a zone's metadata read without the `TSIG-ALLOW-AXFR` kind
+- **WHEN** PowerDNS answers the key or zone list with `null` or a `null` entry, or a zone's metadata read without the `TSIG-ALLOW-AXFR` kind or with a `null` value
 - **THEN** DANS reports the scan as incomplete, and a delete sends no upstream deletion
 
 ### Requirement: Reference-guarded key deletion

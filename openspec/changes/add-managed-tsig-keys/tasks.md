@@ -64,6 +64,12 @@
 - [x] 9.6 Make the CLI accept only `--server localhost` and reject a `--name-prefix` over 255 characters or a supplied secret over 1024 characters before any request; verify with CLI tests at each boundary.
 - [x] 9.7 Rerun the checks from task 8.1 and record the results in `verification.md`.
 
+## 10. Second review fixes
+
+- [x] 10.1 Reject a `null` element in a `TSIG-ALLOW-AXFR` value list, and a `null` entry in the key or zone list, as malformed; verify with handler tests showing `503` and no upstream deletion when the delete scan meets each case, and `502` for a transfer-key read, attach, or detach.
+- [x] 10.2 Hold the key lock for key creation, description changes, and orphan-description removal as in D12; verify with handler tests for each lock, `503` with no upstream write, audit, or row change, a delete racing a recreation, an orphan removal racing a recreation, and a description change racing a delete, plus a PostgreSQL test of a delete racing a recreation across two API instances. The race tests fail without the new locks.
+- [x] 10.3 Rerun the checks from task 8.1 and record the results in `verification.md`.
+
 ## Workflow follow-up
 
 - Archive the change after the project's review requirements are satisfied.

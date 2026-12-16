@@ -111,8 +111,11 @@ type fakePowerDNS struct {
 	rawKeys     string
 	rawZones    string
 	rawMetadata map[string]string
-	// gate, when set, runs before each request is served.
+	// gate, when set, runs before each request is served; afterServe runs
+	// once a request has changed the modeled state, before its response is
+	// sent.
 	gate        func(method, path string)
+	afterServe  func(method, path string)
 	inflight    int
 	maxInflight int
 	generated   int
@@ -219,12 +222,27 @@ func (fake *fakePowerDNS) ServeHTTP(w http.ResponseWriter, request *http.Request
 	if fake.events != nil {
 		fake.events.add("upstream " + request.Method + " " + path)
 	}
-	gate := fake.gate
+	gate, afterServe := fake.gate, fake.afterServe
 	fake.mu.Unlock()
 	if gate != nil {
 		gate(request.Method, path)
 	}
+	if afterServe == nil {
+		fake.serve(w, request, path, body)
+		return
+	}
+	// The response is buffered so afterServe never runs under fake.mu.
+	recorded := httptest.NewRecorder()
+	fake.serve(recorded, request, path, body)
+	afterServe(request.Method, path)
+	for name, values := range recorded.Header() {
+		w.Header()[name] = values
+	}
+	w.WriteHeader(recorded.Code)
+	_, _ = w.Write(recorded.Body.Bytes())
+}
 
+func (fake *fakePowerDNS) serve(w http.ResponseWriter, request *http.Request, path string, body []byte) {
 	const metadataSuffix = "/metadata/" + transferKeyMetadataKind
 	switch {
 	case path == "/tsigkeys" && request.Method == http.MethodGet && fake.raw(w, func() string { return fake.rawKeys }):
@@ -411,19 +429,49 @@ func (fake *fakePowerDNS) holdFirstWrite() (arrived <-chan struct{}, release fun
 	return reached, func() { open.Do(func() { close(released) }) }
 }
 
+// holdFirstResponse holds the response to the next request that match
+// accepts, after PowerDNS has applied it, until release is called; arrived
+// closes when that request has been served.
+func (fake *fakePowerDNS) holdFirstResponse(match func(method, path string) bool) (arrived <-chan struct{}, release func()) {
+	reached, released := make(chan struct{}), make(chan struct{})
+	var hold, open sync.Once
+	fake.set(func(fake *fakePowerDNS) {
+		fake.afterServe = func(method, path string) {
+			if !match(method, path) {
+				return
+			}
+			held := false
+			hold.Do(func() { held = true; close(reached) })
+			if held {
+				<-released
+			}
+		}
+	})
+	return reached, func() { open.Do(func() { close(released) }) }
+}
+
+func isPowerDNSWrite(method, _ string) bool { return method != http.MethodGet }
+
 // overlapTSIGChanges starts first, holds its PowerDNS write, then starts
 // second and releases the write once second waits for a lock or finishes.
 // Without serialization, second reads the state first is about to replace.
 func overlapTSIGChanges(t *testing.T, fake *fakePowerDNS, waiting func() bool, first, second func() int) (int, int) {
 	t.Helper()
-	arrived, release := fake.holdFirstWrite()
+	return overlapHeldTSIGChanges(t, fake.holdFirstWrite, waiting, first, second)
+}
+
+// overlapHeldTSIGChanges is overlapTSIGChanges with first paused wherever
+// hold pauses it.
+func overlapHeldTSIGChanges(t *testing.T, hold func() (<-chan struct{}, func()), waiting func() bool, first, second func() int) (int, int) {
+	t.Helper()
+	arrived, release := hold()
 	defer release()
 	firstDone, secondDone := make(chan int, 1), make(chan int, 1)
 	go func() { firstDone <- first() }()
 	select {
 	case <-arrived:
 	case <-time.After(5 * time.Second):
-		t.Fatal("the first change never wrote to PowerDNS")
+		t.Fatal("the first change never reached its hold")
 	}
 	go func() { secondDone <- second() }()
 	secondStatus, finished := 0, false

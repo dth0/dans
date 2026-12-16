@@ -670,13 +670,20 @@ func TestTSIGChangesTakeKeyAndZoneLocks(t *testing.T) {
 	h.do(http.MethodDelete, "/zones/A.Example/transfer-keys/xfr-key.", "")
 	h.do(http.MethodDelete, "/zones/=61.example./transfer-keys/xfr-key", "")
 	h.do(http.MethodDelete, "/tsig-keys/Xfr-Key", "")
+	h.do(http.MethodPost, "/tsig-keys", `{"name":"New-Key","description":"New"}`)
+	h.do(http.MethodPut, "/tsig-keys/NEW-KEY/description", `{"description":"Edited"}`)
+	h.do(http.MethodDelete, "/tsig-keys/xfr-key/description", "")
 	h.do(http.MethodGet, "/zones/a.example./transfer-keys", "")
 	h.do(http.MethodGet, "/tsig-keys/xfr-key/usage", "")
+	h.do(http.MethodGet, "/tsig-keys/new-key", "")
 
 	key, zone := database.TSIGKeyLock("primary", "xfr-key."), database.TSIGZoneLock("primary", "a.example.")
-	want := [][]database.TSIGLock{{key, zone}, {zone}, {zone}, {key}}
+	created := database.TSIGKeyLock("primary", "new-key.")
+	// Attach, two detaches, delete, create, describe, orphan removal; reads
+	// take no lock.
+	want := [][]database.TSIGLock{{key, zone}, {zone}, {zone}, {key}, {created}, {created}, {key}}
 	if got := h.store.requestedLocks(); !slices.EqualFunc(got, want, slices.Equal) {
-		t.Errorf("locks = %v, want attach %v, detaches %v, delete %v", got, want[0], want[1], want[3])
+		t.Errorf("locks = %v, want %v", got, want)
 	}
 	if database.TSIGKeyLock("primary", "a.example.") == zone || database.TSIGZoneLock("other", "a.example.") == zone {
 		t.Error("key, zone, and upstream must not share locks")
@@ -688,22 +695,32 @@ func TestTSIGLockUnavailableFailsWithoutUpstreamWrites(t *testing.T) {
 	h := newTSIGHarness(t, time.Second)
 	h.pdns.addKey("xfr-key", "hmac-sha256", "c2VjcmV0")
 	h.pdns.addZone("a.example.", "xfr-key")
+	h.store.seed("xfr-key.", "xfr-key", "Kept", testIdentityID)
+	h.store.seed("gone-key.", "gone-key", "Orphaned", testIdentityID)
 	h.store.set(func(store *tsigStoreStub) {
 		store.lockErr = fmt.Errorf("%w: lock timeout", database.ErrTSIGLockUnavailable)
 	})
-	for _, request := range [][2]string{
-		{http.MethodPut, "/zones/a.example./transfer-keys/xfr-key"},
-		{http.MethodDelete, "/zones/a.example./transfer-keys/xfr-key"},
-		{http.MethodDelete, "/tsig-keys/xfr-key"},
+	for _, request := range [][3]string{
+		{http.MethodPut, "/zones/a.example./transfer-keys/xfr-key", ""},
+		{http.MethodDelete, "/zones/a.example./transfer-keys/xfr-key", ""},
+		{http.MethodDelete, "/tsig-keys/xfr-key", ""},
+		{http.MethodPost, "/tsig-keys", `{"name":"new-key","description":"New"}`},
+		{http.MethodPut, "/tsig-keys/xfr-key/description", `{"description":"Edited"}`},
+		{http.MethodDelete, "/tsig-keys/gone-key/description", ""},
 	} {
-		response := h.do(request[0], request[1], "")
+		response := h.do(request[0], request[1], request[2])
 		if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "another TSIG change is in progress") {
 			t.Errorf("%s %s = %d %s", request[0], request[1], response.Code, response.Body.String())
 		}
 	}
-	intents, _, _ := h.store.snapshot()
-	if seen := h.pdns.seen(); len(seen) != 0 || len(intents) != 0 {
-		t.Errorf("PowerDNS requests %v, intents %v without a lock", seen, intents)
+	intents, _, audits := h.store.snapshot()
+	if seen := h.pdns.seen(); len(seen) != 0 || len(intents) != 0 || len(audits) != 0 {
+		t.Errorf("PowerDNS requests %v, intents %v, audits %v without a lock", seen, intents, audits)
+	}
+	kept, _ := h.store.row("xfr-key.")
+	_, orphaned := h.store.row("gone-key.")
+	if _, created := h.store.row("new-key."); kept.Description != "Kept" || !orphaned || created {
+		t.Errorf("descriptions changed without a lock: xfr-key %q, gone-key kept %v, new-key created %v", kept.Description, orphaned, created)
 	}
 }
 
@@ -736,6 +753,74 @@ func TestTSIGDeleteRacingAttachNeverRemovesAReferencedKey(t *testing.T) {
 	}
 	if !h.pdns.hasKey("xfr-key") || !slices.Equal(h.pdns.transferValues("a.example."), []string{"xfr-key"}) {
 		t.Errorf("key present %v, TSIG-ALLOW-AXFR %v", h.pdns.hasKey("xfr-key"), h.pdns.transferValues("a.example."))
+	}
+}
+
+// The deletion is paused after PowerDNS removes the key and before DANS
+// records the outcome, which removes the description by key name.
+func TestTSIGDeleteRacingRecreationKeepsTheReplacementDescription(t *testing.T) {
+	t.Parallel()
+	h := newTSIGHarness(t, 5*time.Second)
+	h.pdns.addKey("old-key", "hmac-sha256", "b2xk")
+	h.pdns.addZone("a.example.")
+	h.store.seed("old-key.", "old-key", "Retiring", testIdentityID)
+	remove := func() int { return h.do(http.MethodDelete, "/tsig-keys/old-key", "").Code }
+	recreate := func() int {
+		return h.do(http.MethodPost, "/tsig-keys", `{"name":"old-key","description":"Replacement"}`).Code
+	}
+	hold := func() (<-chan struct{}, func()) { return h.pdns.holdFirstResponse(isPowerDNSWrite) }
+	deleted, created := overlapHeldTSIGChanges(t, hold, func() bool { return h.store.lockWaiters.Load() > 0 }, remove, recreate)
+	if deleted != http.StatusNoContent || created != http.StatusCreated {
+		t.Fatalf("delete = %d, create = %d, want 204 and 201", deleted, created)
+	}
+	if row, ok := h.store.row("old-key."); !ok || row.Description != "Replacement" || !h.pdns.hasKey("old-key") {
+		t.Errorf("replacement key present %v, description %+v (present %v)", h.pdns.hasKey("old-key"), row, ok)
+	}
+}
+
+// The description edit is paused after it reads the live key and before it
+// writes the row, while a deletion of the key runs to completion.
+func TestTSIGDescribeRacingDeleteLeavesNoOrphanedDescription(t *testing.T) {
+	t.Parallel()
+	h := newTSIGHarness(t, 5*time.Second)
+	h.pdns.addKey("old-key", "hmac-sha256", "b2xk")
+	h.pdns.addZone("a.example.")
+	describe := func() int {
+		return h.do(http.MethodPut, "/tsig-keys/old-key/description", `{"description":"Edited"}`).Code
+	}
+	remove := func() int { return h.do(http.MethodDelete, "/tsig-keys/old-key", "").Code }
+	hold := func() (<-chan struct{}, func()) {
+		return h.pdns.holdFirstResponse(func(method, path string) bool { return method == http.MethodGet && path == "/tsigkeys" })
+	}
+	described, deleted := overlapHeldTSIGChanges(t, hold, func() bool { return h.store.lockWaiters.Load() > 0 }, describe, remove)
+	if described != http.StatusOK || deleted != http.StatusNoContent {
+		t.Fatalf("describe = %d, delete = %d, want 200 and 204", described, deleted)
+	}
+	if row, ok := h.store.row("old-key."); ok || h.pdns.hasKey("old-key") {
+		t.Errorf("key present %v, description of the deleted key %+v", h.pdns.hasKey("old-key"), row)
+	}
+}
+
+// The orphan removal is paused after it reads that the key is absent and
+// before it deletes the row, while the key is recreated with a description.
+func TestTSIGOrphanRemovalRacingRecreationKeepsTheNewDescription(t *testing.T) {
+	t.Parallel()
+	h := newTSIGHarness(t, 5*time.Second)
+	h.pdns.addZone("a.example.")
+	h.store.seed("old-key.", "old-key", "Orphaned", testIdentityID)
+	removeOrphan := func() int { return h.do(http.MethodDelete, "/tsig-keys/old-key/description", "").Code }
+	recreate := func() int {
+		return h.do(http.MethodPost, "/tsig-keys", `{"name":"old-key","description":"Replacement"}`).Code
+	}
+	hold := func() (<-chan struct{}, func()) {
+		return h.pdns.holdFirstResponse(func(method, path string) bool { return method == http.MethodGet && path == "/tsigkeys" })
+	}
+	removed, created := overlapHeldTSIGChanges(t, hold, func() bool { return h.store.lockWaiters.Load() > 0 }, removeOrphan, recreate)
+	if removed != http.StatusNoContent || created != http.StatusCreated {
+		t.Fatalf("orphan removal = %d, create = %d, want 204 and 201", removed, created)
+	}
+	if row, ok := h.store.row("old-key."); !ok || row.Description != "Replacement" {
+		t.Errorf("recreated key description = %+v (present %v), want Replacement", row, ok)
 	}
 }
 
@@ -837,6 +922,15 @@ func TestTSIGDeleteFailsClosedOnMalformedScanResponses(t *testing.T) {
 		{"null metadata values", func(fake *fakePowerDNS) {
 			fake.rawMetadata["b.example."] = `{"kind":"TSIG-ALLOW-AXFR","metadata":null,"type":"Metadata"}`
 		}},
+		// Go decodes a null element of a []string as "", which names no key.
+		{"null metadata value", func(fake *fakePowerDNS) {
+			fake.rawMetadata["b.example."] = `{"kind":"TSIG-ALLOW-AXFR","metadata":[null],"type":"Metadata"}`
+		}},
+		{"null metadata value beside another key", func(fake *fakePowerDNS) {
+			fake.rawMetadata["b.example."] = `{"kind":"TSIG-ALLOW-AXFR","metadata":["other",null],"type":"Metadata"}`
+		}},
+		{"null zone list entry", func(fake *fakePowerDNS) { fake.rawZones = "[null]" }},
+		{"null key list entry", func(fake *fakePowerDNS) { fake.rawKeys = "[null]" }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -859,23 +953,42 @@ func TestTSIGDeleteFailsClosedOnMalformedScanResponses(t *testing.T) {
 	}
 }
 
-func TestTSIGTransferKeysRejectMalformedMetadata(t *testing.T) {
+// An explicitly empty list is a valid reading: the key is unreferenced.
+func TestTSIGDeleteAcceptsAnEmptyTransferKeyList(t *testing.T) {
 	t.Parallel()
 	h := newTSIGHarness(t, time.Second)
 	h.pdns.addKey("xfr-key", "hmac-sha256", "c2VjcmV0")
-	h.pdns.addZone("a.example.", "other")
-	h.pdns.set(func(fake *fakePowerDNS) { fake.rawMetadata["a.example."] = "{}" })
-	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
-		path := "/zones/a.example./transfer-keys"
-		if method != http.MethodGet {
-			path += "/xfr-key"
-		}
-		if response := h.do(method, path, ""); response.Code != http.StatusBadGateway {
-			t.Errorf("%s = %d, want 502; body=%s", method, response.Code, response.Body.String())
-		}
+	h.pdns.addZone("a.example.")
+	h.pdns.set(func(fake *fakePowerDNS) {
+		fake.rawMetadata["a.example."] = `{"kind":"TSIG-ALLOW-AXFR","metadata":[],"type":"Metadata"}`
+	})
+	if response := h.do(http.MethodDelete, "/tsig-keys/xfr-key", ""); response.Code != http.StatusNoContent {
+		t.Errorf("delete = %d, want 204; body=%s", response.Code, response.Body.String())
 	}
-	if writes := h.pdns.writes(); len(writes) != 0 {
-		t.Errorf("malformed metadata led to writes: %v", writes)
+	if h.pdns.hasKey("xfr-key") {
+		t.Error("unreferenced key was not deleted")
+	}
+}
+
+func TestTSIGTransferKeysRejectMalformedMetadata(t *testing.T) {
+	t.Parallel()
+	for _, body := range []string{"{}", `{"kind":"TSIG-ALLOW-AXFR","metadata":["other",null],"type":"Metadata"}`} {
+		h := newTSIGHarness(t, time.Second)
+		h.pdns.addKey("xfr-key", "hmac-sha256", "c2VjcmV0")
+		h.pdns.addZone("a.example.", "other")
+		h.pdns.set(func(fake *fakePowerDNS) { fake.rawMetadata["a.example."] = body })
+		for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+			path := "/zones/a.example./transfer-keys"
+			if method != http.MethodGet {
+				path += "/xfr-key"
+			}
+			if response := h.do(method, path, ""); response.Code != http.StatusBadGateway {
+				t.Errorf("%s with %s = %d, want 502; body=%s", method, body, response.Code, response.Body.String())
+			}
+		}
+		if writes := h.pdns.writes(); len(writes) != 0 {
+			t.Errorf("malformed metadata %s led to writes: %v", body, writes)
+		}
 	}
 }
 

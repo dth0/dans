@@ -92,12 +92,15 @@ func newTSIGApplication(t *testing.T, pool *pgxpool.Pool, client *upstream.Clien
 
 // operatorCall sends one authenticated request and returns its status and
 // body; it does not fail the test, so goroutines can use it.
-func operatorCall(server *httptest.Server, method, path string) (int, string) {
-	request, err := http.NewRequest(method, server.URL+path, nil)
+func operatorCall(server *httptest.Server, method, path, payload string) (int, string) {
+	request, err := http.NewRequest(method, server.URL+path, strings.NewReader(payload))
 	if err != nil {
 		return 0, err.Error()
 	}
 	request.Header.Set("X-API-Key", benchtest.Token)
+	if payload != "" {
+		request.Header.Set("Content-Type", "application/json")
+	}
 	response, err := server.Client().Do(request)
 	if err != nil {
 		return 0, err.Error()
@@ -133,9 +136,9 @@ func TestTSIGChangesSerializeAcrossInstances(t *testing.T) {
 		instances[index] = newTSIGApplication(t, pool, client, io.Discard)
 	}
 	const base = "/api/v1/dans/servers/localhost"
-	send := func(instance int, method, path string) func() int {
+	send := func(instance int, method, path string, body ...string) func() int {
 		return func() int {
-			status, _ := operatorCall(instances[instance], method, base+path)
+			status, _ := operatorCall(instances[instance], method, base+path, strings.Join(body, ""))
 			return status
 		}
 	}
@@ -166,10 +169,27 @@ func TestTSIGChangesSerializeAcrossInstances(t *testing.T) {
 		t.Errorf("key present %v, b.example. TSIG-ALLOW-AXFR %v", fake.hasKey("xfr-key"), fake.transferValues("b.example."))
 	}
 
+	// The deletion pauses after PowerDNS removes the key and before its
+	// outcome removes the description by name.
+	fake.addKey("old-key", "hmac-sha256", "b2xk")
+	if status, body := operatorCall(instances[0], http.MethodPut, base+"/tsig-keys/old-key/description", `{"description":"Retiring"}`); status != http.StatusOK {
+		t.Fatalf("describe old-key = %d %s", status, body)
+	}
+	hold := func() (<-chan struct{}, func()) { return fake.holdFirstResponse(isPowerDNSWrite) }
+	deleted, created := overlapHeldTSIGChanges(t, hold, waiting,
+		send(0, http.MethodDelete, "/tsig-keys/old-key"),
+		send(1, http.MethodPost, "/tsig-keys", `{"name":"old-key","description":"Replacement"}`))
+	if deleted != http.StatusNoContent || created != http.StatusCreated {
+		t.Errorf("delete = %d, recreate = %d, want 204 and 201", deleted, created)
+	}
+	if status, body := operatorCall(instances[0], http.MethodGet, base+"/tsig-keys/old-key", ""); status != http.StatusOK || !strings.Contains(body, `"description":"Replacement"`) {
+		t.Errorf("recreated key = %d %s, want the replacement description", status, body)
+	}
+
 	lock := int64(database.TSIGZoneLock("default", "b.example."))
 	benchtest.Exec(t, conn, "SELECT pg_advisory_lock($1)", lock)
 	writes := len(fake.writes())
-	status, body := operatorCall(instances[1], http.MethodDelete, base+"/zones/B.Example/transfer-keys/xfr-key")
+	status, body := operatorCall(instances[1], http.MethodDelete, base+"/zones/B.Example/transfer-keys/xfr-key", "")
 	benchtest.Exec(t, conn, "SELECT pg_advisory_unlock($1)", lock)
 	if status != http.StatusServiceUnavailable || !strings.Contains(body, "another TSIG change is in progress") || len(fake.writes()) != writes {
 		t.Errorf("detach while the zone is locked = %d %s, writes %v", status, body, fake.writes()[writes:])
