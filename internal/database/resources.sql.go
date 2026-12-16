@@ -278,7 +278,7 @@ SELECT event_ids.id, 'dns_outcome', intent.operation_id, intent.id, 'dns_intent'
        intent.request_id, intent.actor_identity_id, intent.actor_token_id,
        intent.action, intent.target_kind, intent.target_id, 'unknown',
        intent.rrset_summary, intent.matched_delegation_ids,
-       '{"closed_by":"deadline"}'::jsonb, 'deadline_elapsed', intent.request_digest
+       intent.details || '{"closed_by":"deadline"}'::jsonb, 'deadline_elapsed', intent.request_digest
 FROM numbered AS intent
 JOIN event_ids ON event_ids.position = intent.position
 ON CONFLICT (operation_id) WHERE event_kind = 'dns_outcome' DO NOTHING
@@ -1307,7 +1307,7 @@ VALUES (
     $6, $7, $8,
     'pending', $9,
     COALESCE($10::uuid[], '{}'::uuid[]),
-    '{}'::jsonb, $11, $12
+    $11, $12, $13
 )
 RETURNING id, occurred_at, event_kind, operation_id, intent_event_id,
           request_id, actor_identity_id, actor_token_id, action, target_kind,
@@ -1326,6 +1326,7 @@ type InsertDNSIntentParams struct {
 	TargetID             string             `db:"target_id"`
 	RRsetSummary         []byte             `db:"rrset_summary"`
 	MatchedDelegationIDs []string           `db:"matched_delegation_ids"`
+	Details              []byte             `db:"details"`
 	RequestDigest        []byte             `db:"request_digest"`
 	DeadlineAt           pgtype.Timestamptz `db:"deadline_at"`
 }
@@ -1365,6 +1366,7 @@ func (q *Queries) InsertDNSIntent(ctx context.Context, arg InsertDNSIntentParams
 		arg.TargetID,
 		arg.RRsetSummary,
 		arg.MatchedDelegationIDs,
+		arg.Details,
 		arg.RequestDigest,
 		arg.DeadlineAt,
 	)
@@ -1404,7 +1406,7 @@ INSERT INTO audit_events (
 SELECT $1, 'dns_outcome', intent.operation_id, intent.id, 'dns_intent',
        intent.request_id, intent.actor_identity_id, intent.actor_token_id,
        intent.action, intent.target_kind, intent.target_id, $2,
-       intent.rrset_summary, intent.matched_delegation_ids, '{}'::jsonb,
+       intent.rrset_summary, intent.matched_delegation_ids, intent.details,
        NULLIF($3::text, ''), $4::integer,
        intent.request_digest, NULLIF($5::bytea, ''::bytea)
 FROM audit_events AS intent

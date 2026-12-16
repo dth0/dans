@@ -408,6 +408,76 @@ func insertOverdueIntent(t *testing.T, conn DBTX, index int) {
 	}
 }
 
+func TestDNSOutcomesCarryIntentDetails(t *testing.T) {
+	t.Parallel()
+
+	conn, _, _ := newTestSchema(t)
+	if err := Migrate(t.Context(), conn); err != nil {
+		t.Fatalf("Migrate() error = %v", err)
+	}
+	store := NewStore(conn)
+	operator := insertTestOperator(t, conn, "561")
+	newIntent := func(digest byte, details map[string]string) DNSIntent {
+		t.Helper()
+		intent, err := store.CreateDNSIntent(t.Context(), operator, DNSIntentInput{
+			Action: "dans.zone_transfer_key.attach", TargetKind: "powerdns_zone", TargetID: "primary:example.com.",
+			Details: details, RequestDigest: bytes.Repeat([]byte{digest}, 32), Deadline: time.Now().Add(time.Minute),
+		})
+		if err != nil {
+			t.Fatalf("CreateDNSIntent() error = %v", err)
+		}
+		return intent
+	}
+	outcomeDetails := func(intent DNSIntent) (string, string) {
+		t.Helper()
+		var details, result string
+		if err := conn.QueryRow(t.Context(), `
+			SELECT details::text, result FROM audit_events
+			WHERE operation_id = $1 AND event_kind = 'dns_outcome'`, intent.OperationID).Scan(&details, &result); err != nil {
+			t.Fatalf("read outcome details: %v", err)
+		}
+		return details, result
+	}
+	code := 200
+	succeed := func(intent DNSIntent) {
+		t.Helper()
+		if _, err := store.RecordDNSOutcome(t.Context(), DNSOutcomeInput{
+			IntentEventID: intent.EventID, OperationID: intent.OperationID, Result: "succeeded",
+			ResponseClass: "success", ResponseCode: &code, ResponseDigest: bytes.Repeat([]byte{0x7f}, 32),
+		}); err != nil {
+			t.Fatalf("RecordDNSOutcome() error = %v", err)
+		}
+	}
+
+	keyed := newIntent(0x51, map[string]string{"tsig_key_id": "xfr.example."})
+	succeed(keyed)
+	if details, result := outcomeDetails(keyed); details != `{"tsig_key_id": "xfr.example."}` || result != "succeeded" {
+		t.Errorf("keyed outcome = %s %s, want succeeded with the intent details", result, details)
+	}
+	plain := newIntent(0x52, nil)
+	succeed(plain)
+	if details, _ := outcomeDetails(plain); details != `{}` {
+		t.Errorf("outcome details without intent details = %s, want {}", details)
+	}
+
+	overdueKeyed := newIntent(0x53, map[string]string{"tsig_key_id": "xfr.example.", "closed_by": "caller"})
+	overduePlain := newIntent(0x54, nil)
+	if _, err := conn.Exec(t.Context(), `
+		UPDATE audit_events SET deadline_at = now() - interval '1 minute'
+		WHERE operation_id = ANY($1::uuid[])`, []string{overdueKeyed.OperationID, overduePlain.OperationID}); err != nil {
+		t.Fatalf("expire intents: %v", err)
+	}
+	if closed, err := store.CloseOverdueDNSIntents(t.Context(), 10); err != nil || closed != 2 {
+		t.Fatalf("CloseOverdueDNSIntents() = %d, %v, want 2", closed, err)
+	}
+	if details, result := outcomeDetails(overdueKeyed); details != `{"closed_by": "deadline", "tsig_key_id": "xfr.example."}` || result != "unknown" {
+		t.Errorf("deadline outcome with details = %s %s, want unknown with closed_by deadline and the intent details", result, details)
+	}
+	if details, _ := outcomeDetails(overduePlain); details != `{"closed_by": "deadline"}` {
+		t.Errorf("deadline outcome without intent details = %s, want {\"closed_by\": \"deadline\"}", details)
+	}
+}
+
 func TestStoreManagementMutationRollsBackWhenAuditFails(t *testing.T) {
 	t.Parallel()
 

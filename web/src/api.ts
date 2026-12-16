@@ -3,6 +3,7 @@ export class APIError extends Error {
   uncertain: boolean;
   /** Seconds a rate-limited caller should wait; absent otherwise. */
   retryAfter?: number;
+  zones?: TSIGKeyZone[];
   constructor(
     message: string,
     status = 0,
@@ -43,7 +44,9 @@ function rateLimitError(
   }
   if (response.status === 413) {
     const value = (name: string) =>
-      errors.find((entry) => entry.startsWith(name + ": "))?.slice(name.length + 2);
+      errors
+        .find((entry) => entry.startsWith(name + ": "))
+        ?.slice(name.length + 2);
     const cost = value("cost"),
       capacity = value("capacity");
     const sizes =
@@ -55,9 +58,18 @@ function rateLimitError(
   }
   return undefined;
 }
+export interface RequestOptions {
+  /**
+   * The route answers 503 only before anything is forwarded, so a 503 that
+   * carries a DANS error body is a definite refusal rather than an unknown
+   * outcome.
+   */
+  unavailableIsRefusal?: boolean;
+}
 export async function request<T>(
   path: string,
   init: RequestInit = {},
+  options: RequestOptions = {},
 ): Promise<T> {
   const mutation = !["GET", "HEAD"].includes(init.method ?? "GET");
   let response: Response;
@@ -87,9 +99,13 @@ export async function request<T>(
   if (!response.ok) {
     let detail = response.statusText;
     let errors: string[] = [];
+    let zones: TSIGKeyZone[] | undefined;
+    let refused = false;
     try {
       const body = await response.json();
+      refused = typeof body.error === "string" && body.error !== "";
       errors = Array.isArray(body.errors) ? body.errors : [];
+      zones = Array.isArray(body.zones) ? body.zones : undefined;
       detail = [body.error, ...errors].filter(Boolean).join(" — ") || detail;
     } catch {
       /* The status still identifies an unsuccessful response. */
@@ -97,20 +113,24 @@ export async function request<T>(
     const limited = rateLimitError(response, errors);
     if (limited) throw limited;
     const uncertain =
-      mutation && (response.status >= 500 || response.status === 408);
+      mutation &&
+      (response.status >= 500 || response.status === 408) &&
+      !(options.unavailableIsRefusal && response.status === 503 && refused);
     if (
       response.status === 401 &&
       path !== "/dans/session" &&
       typeof window !== "undefined"
     )
       window.dispatchEvent(new Event("console:unauthorized"));
-    throw new APIError(
+    const failure = new APIError(
       uncertain
         ? "Outcome unknown. Read the current state before another write. This request was not retried."
         : detail,
       response.status,
       uncertain,
     );
+    failure.zones = zones;
+    throw failure;
   }
   if (response.status === 204) return undefined as T;
   try {
@@ -124,7 +144,100 @@ export async function request<T>(
     );
   }
 }
+export function queryPath(path: string, values: Record<string, string>) {
+  const query = new URLSearchParams(
+    Object.entries(values).filter(([, value]) => value !== ""),
+  );
+  return path + (path.includes("?") ? "&" : "?") + query;
+}
 export const zonePath = (id: string) =>
   "/servers/localhost/zones/" + encodeURIComponent(id);
 export const browsePath = (id: string) =>
   "/dans/servers/localhost/zones/" + encodeURIComponent(id) + "/rrsets";
+
+export type TSIGAlgorithm = "hmac-sha256" | "hmac-sha384" | "hmac-sha512";
+export interface DescribedTSIGKey {
+  id: string;
+  name: string;
+  algorithm: string | null;
+  status: "described" | "undescribed" | "orphaned";
+  description: string | null;
+  description_created_by: string | null;
+  description_created_at: string | null;
+  description_updated_by: string | null;
+  description_updated_at: string | null;
+}
+export interface TSIGKeyZone {
+  id: string;
+  name: string;
+}
+export interface TSIGSecret {
+  id: string;
+  name: string;
+  algorithm: string;
+  secret: string;
+}
+export interface CreatedTSIGKey extends TSIGSecret {
+  description: string | null;
+  description_recorded: boolean;
+}
+export interface CreateTSIGKey {
+  name: string;
+  algorithm?: TSIGAlgorithm;
+  description: string;
+  secret?: string;
+}
+export interface ZoneTransferKey {
+  value: string;
+  status: "resolved" | "unresolved";
+  key_id: string | null;
+  detach_id: string | null;
+  name: string | null;
+  algorithm: string | null;
+  description: string | null;
+}
+export interface ZoneTransferKeyList {
+  zone_id: string;
+  items: ZoneTransferKey[];
+}
+export const tsigKeysPath = "/dans/servers/localhost/tsig-keys";
+export const tsigKeyPath = (id: string) =>
+  tsigKeysPath + "/" + encodeURIComponent(id);
+export const transferKeysPath = (id: string) =>
+  "/dans/servers/localhost/zones/" + encodeURIComponent(id) + "/transfer-keys";
+export const createTSIGKey = (body: CreateTSIGKey) =>
+  request<CreatedTSIGKey>(tsigKeysPath, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+export const deleteTSIGKey = (id: string) =>
+  request<void>(
+    tsigKeyPath(id),
+    { method: "DELETE" },
+    { unavailableIsRefusal: true },
+  );
+export const putTSIGKeyDescription = (id: string, description: string) =>
+  request<DescribedTSIGKey>(tsigKeyPath(id) + "/description", {
+    method: "PUT",
+    body: JSON.stringify({ description }),
+  });
+export const deleteTSIGKeyDescription = (id: string) =>
+  request<void>(tsigKeyPath(id) + "/description", { method: "DELETE" });
+export const revealTSIGKey = (id: string) =>
+  request<TSIGSecret>(tsigKeyPath(id) + "/reveal", { method: "POST" });
+export const getTSIGKeyUsage = (id: string) =>
+  request<{ id: string; name: string; zones: TSIGKeyZone[] }>(
+    tsigKeyPath(id) + "/usage",
+  );
+export const listZoneTransferKeys = (id: string) =>
+  request<ZoneTransferKeyList>(transferKeysPath(id));
+export const attachZoneTransferKey = (zone: string, key: string) =>
+  request<ZoneTransferKeyList>(
+    transferKeysPath(zone) + "/" + encodeURIComponent(key),
+    { method: "PUT" },
+  );
+export const detachZoneTransferKey = (zone: string, key: string) =>
+  request<ZoneTransferKeyList>(
+    transferKeysPath(zone) + "/" + encodeURIComponent(key),
+    { method: "DELETE" },
+  );

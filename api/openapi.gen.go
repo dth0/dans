@@ -113,6 +113,27 @@ func (e DelegationCreateChangeKinds) Valid() bool {
 	}
 }
 
+// Defines values for DescribedTSIGKeyStatus.
+const (
+	Described   DescribedTSIGKeyStatus = "described"
+	Orphaned    DescribedTSIGKeyStatus = "orphaned"
+	Undescribed DescribedTSIGKeyStatus = "undescribed"
+)
+
+// Valid indicates whether the value is a known member of the DescribedTSIGKeyStatus enum.
+func (e DescribedTSIGKeyStatus) Valid() bool {
+	switch e {
+	case Described:
+		return true
+	case Orphaned:
+		return true
+	case Undescribed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for IdentityKind.
 const (
 	IdentityKindService IdentityKind = "service"
@@ -362,6 +383,27 @@ func (e SelfDelegationGranteeKind) Valid() bool {
 	}
 }
 
+// Defines values for TSIGKeyAlgorithm.
+const (
+	HmacSha256 TSIGKeyAlgorithm = "hmac-sha256"
+	HmacSha384 TSIGKeyAlgorithm = "hmac-sha384"
+	HmacSha512 TSIGKeyAlgorithm = "hmac-sha512"
+)
+
+// Valid indicates whether the value is a known member of the TSIGKeyAlgorithm enum.
+func (e TSIGKeyAlgorithm) Valid() bool {
+	switch e {
+	case HmacSha256:
+		return true
+	case HmacSha384:
+		return true
+	case HmacSha512:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TokenStatus.
 const (
 	TokenStatusActive  TokenStatus = "active"
@@ -506,6 +548,24 @@ const (
 func (e ZoneBindingUpstream) Valid() bool {
 	switch e {
 	case Powerdns:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ZoneTransferKeyStatus.
+const (
+	Resolved   ZoneTransferKeyStatus = "resolved"
+	Unresolved ZoneTransferKeyStatus = "unresolved"
+)
+
+// Valid indicates whether the value is a known member of the ZoneTransferKeyStatus enum.
+func (e ZoneTransferKeyStatus) Valid() bool {
+	switch e {
+	case Resolved:
+		return true
+	case Unresolved:
 		return true
 	default:
 		return false
@@ -718,6 +778,30 @@ type DelegationCreateChangeKinds string
 // DelegationPage defines model for DelegationPage.
 type DelegationPage struct {
 	Items      []Delegation                      `json:"items"`
+	NextCursor nullable.Nullable[NullableString] `json:"next_cursor"`
+}
+
+// DescribedTSIGKey defines model for DescribedTSIGKey.
+type DescribedTSIGKey struct {
+	Algorithm            nullable.Nullable[NullableString]     `json:"algorithm"`
+	Description          nullable.Nullable[NullableString]     `json:"description"`
+	DescriptionCreatedAt nullable.Nullable[NullableTimestamp]  `json:"description_created_at"`
+	DescriptionCreatedBy nullable.Nullable[NullableResourceID] `json:"description_created_by"`
+	DescriptionUpdatedAt nullable.Nullable[NullableTimestamp]  `json:"description_updated_at"`
+	DescriptionUpdatedBy nullable.Nullable[NullableResourceID] `json:"description_updated_by"`
+
+	// Id PowerDNS key ID of the lowercase key name: octets other than letters, digits, and hyphens inside a label are escaped as =XX with uppercase hex, so my_key has ID my=5Fkey.
+	Id     string                 `json:"id"`
+	Name   string                 `json:"name"`
+	Status DescribedTSIGKeyStatus `json:"status"`
+}
+
+// DescribedTSIGKeyStatus defines model for DescribedTSIGKey.Status.
+type DescribedTSIGKeyStatus string
+
+// DescribedTSIGKeyPage defines model for DescribedTSIGKeyPage.
+type DescribedTSIGKeyPage struct {
+	Items      []DescribedTSIGKey                `json:"items"`
 	NextCursor nullable.Nullable[NullableString] `json:"next_cursor"`
 }
 
@@ -1109,6 +1193,66 @@ type TSIGKey struct {
 	Type *string `json:"type,omitempty"`
 }
 
+// TSIGKeyAlgorithm defines model for TSIGKeyAlgorithm.
+type TSIGKeyAlgorithm string
+
+// TSIGKeyCreate defines model for TSIGKeyCreate.
+type TSIGKeyCreate struct {
+	Algorithm   *TSIGKeyAlgorithm      `json:"algorithm,omitempty"`
+	Description TSIGKeyDescriptionText `json:"description"`
+	Name        string                 `json:"name"`
+
+	// Secret Optional Base64 secret. PowerDNS generates one when omitted.
+	Secret *string `json:"secret,omitempty"`
+}
+
+// TSIGKeyCreated defines model for TSIGKeyCreated.
+type TSIGKeyCreated struct {
+	Algorithm           string                            `json:"algorithm"`
+	Description         nullable.Nullable[NullableString] `json:"description"`
+	DescriptionRecorded bool                              `json:"description_recorded"`
+	Id                  string                            `json:"id"`
+	Name                string                            `json:"name"`
+
+	// Secret Returned only in this response.
+	Secret string `json:"secret"`
+}
+
+// TSIGKeyDescriptionText defines model for TSIGKeyDescriptionText.
+type TSIGKeyDescriptionText = string
+
+// TSIGKeyDescriptionUpdate defines model for TSIGKeyDescriptionUpdate.
+type TSIGKeyDescriptionUpdate struct {
+	Description TSIGKeyDescriptionText `json:"description"`
+}
+
+// TSIGKeyInUse defines model for TSIGKeyInUse.
+type TSIGKeyInUse struct {
+	Error string              `json:"error"`
+	Zones []TSIGZoneReference `json:"zones"`
+}
+
+// TSIGKeySecret defines model for TSIGKeySecret.
+type TSIGKeySecret struct {
+	Algorithm string `json:"algorithm"`
+	Id        string `json:"id"`
+	Name      string `json:"name"`
+	Secret    string `json:"secret"`
+}
+
+// TSIGKeyUsage defines model for TSIGKeyUsage.
+type TSIGKeyUsage struct {
+	Id    string              `json:"id"`
+	Name  string              `json:"name"`
+	Zones []TSIGZoneReference `json:"zones"`
+}
+
+// TSIGZoneReference defines model for TSIGZoneReference.
+type TSIGZoneReference struct {
+	Id   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // Token defines model for Token.
 type Token struct {
 	CreatedAt  time.Time                            `json:"created_at"`
@@ -1292,6 +1436,28 @@ type ZonePatch struct {
 	Rrsets []RRSetChange `json:"rrsets"`
 }
 
+// ZoneTransferKey defines model for ZoneTransferKey.
+type ZoneTransferKey struct {
+	Algorithm   nullable.Nullable[NullableString] `json:"algorithm"`
+	Description nullable.Nullable[NullableString] `json:"description"`
+	DetachId    nullable.Nullable[NullableString] `json:"detach_id"`
+	KeyId       nullable.Nullable[NullableString] `json:"key_id"`
+	Name        nullable.Nullable[NullableString] `json:"name"`
+	Status      ZoneTransferKeyStatus             `json:"status"`
+
+	// Value The TSIG-ALLOW-AXFR value exactly as stored.
+	Value string `json:"value"`
+}
+
+// ZoneTransferKeyStatus defines model for ZoneTransferKey.Status.
+type ZoneTransferKeyStatus string
+
+// ZoneTransferKeyList defines model for ZoneTransferKeyList.
+type ZoneTransferKeyList struct {
+	Items  []ZoneTransferKey `json:"items"`
+	ZoneId string            `json:"zone_id"`
+}
+
 // Cursor defines model for Cursor.
 type Cursor = string
 
@@ -1310,8 +1476,17 @@ type IdentityID = ResourceID
 // Limit defines model for Limit.
 type Limit = int
 
+// TSIGKeyID defines model for TSIGKeyID.
+type TSIGKeyID = string
+
+// TSIGServerID defines model for TSIGServerID.
+type TSIGServerID = string
+
 // TokenID defines model for TokenID.
 type TokenID = ResourceID
+
+// TransferZoneID defines model for TransferZoneID.
+type TransferZoneID = string
 
 // ZoneBindingID defines model for ZoneBindingID.
 type ZoneBindingID = ResourceID
@@ -1440,6 +1615,15 @@ type ListCurrentIdentityTokensParams struct {
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// ListTSIGKeyDescriptionsParams defines parameters for ListTSIGKeyDescriptions.
+type ListTSIGKeyDescriptionsParams struct {
+	Limit  *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// NamePrefix Literal, case-insensitive key-name prefix.
+	NamePrefix *string `form:"name_prefix,omitempty" json:"name_prefix,omitempty"`
+}
+
 // BrowseRRsetsParams defines parameters for BrowseRRsets.
 type BrowseRRsetsParams struct {
 	Name   *string                  `form:"name,omitempty" json:"name,omitempty"`
@@ -1559,6 +1743,12 @@ type CreateIdentityTokenJSONRequestBody = TokenCreate
 
 // CreateCurrentIdentityTokenJSONRequestBody defines body for CreateCurrentIdentityToken for application/json ContentType.
 type CreateCurrentIdentityTokenJSONRequestBody = TokenCreate
+
+// CreateDescribedTSIGKeyJSONRequestBody defines body for CreateDescribedTSIGKey for application/json ContentType.
+type CreateDescribedTSIGKeyJSONRequestBody = TSIGKeyCreate
+
+// PutTSIGKeyDescriptionJSONRequestBody defines body for PutTSIGKeyDescription for application/json ContentType.
+type PutTSIGKeyDescriptionJSONRequestBody = TSIGKeyDescriptionUpdate
 
 // CreateBrowserSessionJSONRequestBody defines body for CreateBrowserSession for application/json ContentType.
 type CreateBrowserSessionJSONRequestBody = BrowserSignIn
@@ -2085,11 +2275,76 @@ type ClientInterface interface {
 	// RevokeCurrentIdentityToken performs a DELETE /dans/me/tokens/{token_id} (the `RevokeCurrentIdentityToken` operationId) request.
 	RevokeCurrentIdentityToken(ctx context.Context, tokenId TokenID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListTSIGKeyDescriptions performs a GET /dans/servers/{server_id}/tsig-keys (the `ListTSIGKeyDescriptions` operationId) request.
+	//
+	// Lists current PowerDNS TSIG keys merged with DANS key descriptions in key ID order. Orphaned descriptions are included. No secret is returned.
+	ListTSIGKeyDescriptions(ctx context.Context, serverId TSIGServerID, params *ListTSIGKeyDescriptionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateDescribedTSIGKeyWithBody performs a POST /dans/servers/{server_id}/tsig-keys (the `CreateDescribedTSIGKey` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Creates a PowerDNS TSIG key with one audited upstream request and records its description. The secret is returned only in this response.
+	CreateDescribedTSIGKeyWithBody(ctx context.Context, serverId TSIGServerID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateDescribedTSIGKey performs a POST /dans/servers/{server_id}/tsig-keys (the `CreateDescribedTSIGKey` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Creates a PowerDNS TSIG key with one audited upstream request and records its description. The secret is returned only in this response.
+	CreateDescribedTSIGKey(ctx context.Context, serverId TSIGServerID, body CreateDescribedTSIGKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteDescribedTSIGKey performs a DELETE /dans/servers/{server_id}/tsig-keys/{tsig_key_id} (the `DeleteDescribedTSIGKey` operationId) request.
+	//
+	// Scans every zone's TSIG-ALLOW-AXFR first and refuses while any zone references the key or the scan is incomplete.
+	DeleteDescribedTSIGKey(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetDescribedTSIGKey performs a GET /dans/servers/{server_id}/tsig-keys/{tsig_key_id} (the `GetDescribedTSIGKey` operationId) request.
+	GetDescribedTSIGKey(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteTSIGKeyDescription performs a DELETE /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description (the `DeleteTSIGKeyDescription` operationId) request.
+	//
+	// Removes an orphaned description. A description whose key still exists upstream is refused.
+	DeleteTSIGKeyDescription(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PutTSIGKeyDescriptionWithBody performs a PUT /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description (the `PutTSIGKeyDescription` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Sets the description of a current upstream key. No upstream mutation is sent.
+	PutTSIGKeyDescriptionWithBody(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PutTSIGKeyDescription performs a PUT /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description (the `PutTSIGKeyDescription` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Sets the description of a current upstream key. No upstream mutation is sent.
+	PutTSIGKeyDescription(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, body PutTSIGKeyDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevealTSIGKeySecret performs a POST /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/reveal (the `RevealTSIGKeySecret` operationId) request.
+	//
+	// Records a sanitized audit event, then reads the secret upstream. Returns 503 and reads nothing when the audit event cannot be retained.
+	RevealTSIGKeySecret(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetTSIGKeyUsage performs a GET /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/usage (the `GetTSIGKeyUsage` operationId) request.
+	//
+	// Reads every current zone's TSIG-ALLOW-AXFR on demand. Returns 503 rather than an unreferenced result when any read fails.
+	GetTSIGKeyUsage(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// BrowseRRsets performs a GET /dans/servers/{server_id}/zones/{zone_id}/rrsets (the `BrowseRRsets` operationId) request.
 	BrowseRRsets(ctx context.Context, serverId string, zoneId string, params *BrowseRRsetsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RefreshRRsets performs a POST /dans/servers/{server_id}/zones/{zone_id}/rrsets/refresh (the `RefreshRRsets` operationId) request.
 	RefreshRRsets(ctx context.Context, serverId string, zoneId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListZoneTransferKeys performs a GET /dans/servers/{server_id}/zones/{zone_id}/transfer-keys (the `ListZoneTransferKeys` operationId) request.
+	ListZoneTransferKeys(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DetachZoneTransferKey performs a DELETE /dans/servers/{server_id}/zones/{zone_id}/transfer-keys/{tsig_key_id} (the `DetachZoneTransferKey` operationId) request.
+	//
+	// Re-reads TSIG-ALLOW-AXFR and writes the list without the key in one audited request, preserving every other value. The key need not exist.
+	DetachZoneTransferKey(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AttachZoneTransferKey performs a PUT /dans/servers/{server_id}/zones/{zone_id}/transfer-keys/{tsig_key_id} (the `AttachZoneTransferKey` operationId) request.
+	//
+	// Re-reads TSIG-ALLOW-AXFR and writes the merged list in one audited request. Not atomic with direct PowerDNS metadata writes and never retried.
+	AttachZoneTransferKey(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteBrowserSession Clear this browser session without revoking its API token.
 	//
@@ -3031,6 +3286,158 @@ func (c *Client) RevokeCurrentIdentityToken(ctx context.Context, tokenId TokenID
 	return c.Client.Do(req)
 }
 
+// ListTSIGKeyDescriptions performs a GET /dans/servers/{server_id}/tsig-keys (the `ListTSIGKeyDescriptions` operationId) request.
+//
+// Lists current PowerDNS TSIG keys merged with DANS key descriptions in key ID order. Orphaned descriptions are included. No secret is returned.
+func (c *Client) ListTSIGKeyDescriptions(ctx context.Context, serverId TSIGServerID, params *ListTSIGKeyDescriptionsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListTSIGKeyDescriptionsRequest(c.Server, serverId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateDescribedTSIGKeyWithBody performs a POST /dans/servers/{server_id}/tsig-keys (the `CreateDescribedTSIGKey` operationId) request,
+// with any type of body and a specified content type.
+//
+// Creates a PowerDNS TSIG key with one audited upstream request and records its description. The secret is returned only in this response.
+func (c *Client) CreateDescribedTSIGKeyWithBody(ctx context.Context, serverId TSIGServerID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateDescribedTSIGKeyRequestWithBody(c.Server, serverId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateDescribedTSIGKey performs a POST /dans/servers/{server_id}/tsig-keys (the `CreateDescribedTSIGKey` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Creates a PowerDNS TSIG key with one audited upstream request and records its description. The secret is returned only in this response.
+func (c *Client) CreateDescribedTSIGKey(ctx context.Context, serverId TSIGServerID, body CreateDescribedTSIGKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateDescribedTSIGKeyRequest(c.Server, serverId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteDescribedTSIGKey performs a DELETE /dans/servers/{server_id}/tsig-keys/{tsig_key_id} (the `DeleteDescribedTSIGKey` operationId) request.
+//
+// Scans every zone's TSIG-ALLOW-AXFR first and refuses while any zone references the key or the scan is incomplete.
+func (c *Client) DeleteDescribedTSIGKey(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteDescribedTSIGKeyRequest(c.Server, serverId, tsigKeyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetDescribedTSIGKey performs a GET /dans/servers/{server_id}/tsig-keys/{tsig_key_id} (the `GetDescribedTSIGKey` operationId) request.
+func (c *Client) GetDescribedTSIGKey(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetDescribedTSIGKeyRequest(c.Server, serverId, tsigKeyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteTSIGKeyDescription performs a DELETE /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description (the `DeleteTSIGKeyDescription` operationId) request.
+//
+// Removes an orphaned description. A description whose key still exists upstream is refused.
+func (c *Client) DeleteTSIGKeyDescription(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteTSIGKeyDescriptionRequest(c.Server, serverId, tsigKeyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PutTSIGKeyDescriptionWithBody performs a PUT /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description (the `PutTSIGKeyDescription` operationId) request,
+// with any type of body and a specified content type.
+//
+// Sets the description of a current upstream key. No upstream mutation is sent.
+func (c *Client) PutTSIGKeyDescriptionWithBody(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPutTSIGKeyDescriptionRequestWithBody(c.Server, serverId, tsigKeyId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PutTSIGKeyDescription performs a PUT /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description (the `PutTSIGKeyDescription` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Sets the description of a current upstream key. No upstream mutation is sent.
+func (c *Client) PutTSIGKeyDescription(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, body PutTSIGKeyDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPutTSIGKeyDescriptionRequest(c.Server, serverId, tsigKeyId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RevealTSIGKeySecret performs a POST /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/reveal (the `RevealTSIGKeySecret` operationId) request.
+//
+// Records a sanitized audit event, then reads the secret upstream. Returns 503 and reads nothing when the audit event cannot be retained.
+func (c *Client) RevealTSIGKeySecret(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevealTSIGKeySecretRequest(c.Server, serverId, tsigKeyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetTSIGKeyUsage performs a GET /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/usage (the `GetTSIGKeyUsage` operationId) request.
+//
+// Reads every current zone's TSIG-ALLOW-AXFR on demand. Returns 503 rather than an unreferenced result when any read fails.
+func (c *Client) GetTSIGKeyUsage(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetTSIGKeyUsageRequest(c.Server, serverId, tsigKeyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // BrowseRRsets performs a GET /dans/servers/{server_id}/zones/{zone_id}/rrsets (the `BrowseRRsets` operationId) request.
 func (c *Client) BrowseRRsets(ctx context.Context, serverId string, zoneId string, params *BrowseRRsetsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewBrowseRRsetsRequest(c.Server, serverId, zoneId, params)
@@ -3047,6 +3454,49 @@ func (c *Client) BrowseRRsets(ctx context.Context, serverId string, zoneId strin
 // RefreshRRsets performs a POST /dans/servers/{server_id}/zones/{zone_id}/rrsets/refresh (the `RefreshRRsets` operationId) request.
 func (c *Client) RefreshRRsets(ctx context.Context, serverId string, zoneId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRefreshRRsetsRequest(c.Server, serverId, zoneId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListZoneTransferKeys performs a GET /dans/servers/{server_id}/zones/{zone_id}/transfer-keys (the `ListZoneTransferKeys` operationId) request.
+func (c *Client) ListZoneTransferKeys(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListZoneTransferKeysRequest(c.Server, serverId, zoneId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DetachZoneTransferKey performs a DELETE /dans/servers/{server_id}/zones/{zone_id}/transfer-keys/{tsig_key_id} (the `DetachZoneTransferKey` operationId) request.
+//
+// Re-reads TSIG-ALLOW-AXFR and writes the list without the key in one audited request, preserving every other value. The key need not exist.
+func (c *Client) DetachZoneTransferKey(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDetachZoneTransferKeyRequest(c.Server, serverId, zoneId, tsigKeyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AttachZoneTransferKey performs a PUT /dans/servers/{server_id}/zones/{zone_id}/transfer-keys/{tsig_key_id} (the `AttachZoneTransferKey` operationId) request.
+//
+// Re-reads TSIG-ALLOW-AXFR and writes the merged list in one audited request. Not atomic with direct PowerDNS metadata writes and never retried.
+func (c *Client) AttachZoneTransferKey(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAttachZoneTransferKeyRequest(c.Server, serverId, zoneId, tsigKeyId)
 	if err != nil {
 		return nil, err
 	}
@@ -6006,6 +6456,397 @@ func NewRevokeCurrentIdentityTokenRequest(server string, tokenId TokenID) (*http
 	return req, nil
 }
 
+// NewListTSIGKeyDescriptionsRequest constructs an http.Request for the ListTSIGKeyDescriptions method
+func NewListTSIGKeyDescriptionsRequest(server string, serverId TSIGServerID, params *ListTSIGKeyDescriptionsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/tsig-keys", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.NamePrefix != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "name_prefix", *params.NamePrefix, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateDescribedTSIGKeyRequest calls the generic CreateDescribedTSIGKey builder with application/json body
+func NewCreateDescribedTSIGKeyRequest(server string, serverId TSIGServerID, body CreateDescribedTSIGKeyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateDescribedTSIGKeyRequestWithBody(server, serverId, "application/json", bodyReader)
+}
+
+// NewCreateDescribedTSIGKeyRequestWithBody constructs an http.Request for the CreateDescribedTSIGKey method, with any body, and a specified content type
+func NewCreateDescribedTSIGKeyRequestWithBody(server string, serverId TSIGServerID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/tsig-keys", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteDescribedTSIGKeyRequest constructs an http.Request for the DeleteDescribedTSIGKey method
+func NewDeleteDescribedTSIGKeyRequest(server string, serverId TSIGServerID, tsigKeyId TSIGKeyID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "tsig_key_id", tsigKeyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/tsig-keys/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetDescribedTSIGKeyRequest constructs an http.Request for the GetDescribedTSIGKey method
+func NewGetDescribedTSIGKeyRequest(server string, serverId TSIGServerID, tsigKeyId TSIGKeyID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "tsig_key_id", tsigKeyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/tsig-keys/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDeleteTSIGKeyDescriptionRequest constructs an http.Request for the DeleteTSIGKeyDescription method
+func NewDeleteTSIGKeyDescriptionRequest(server string, serverId TSIGServerID, tsigKeyId TSIGKeyID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "tsig_key_id", tsigKeyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/tsig-keys/%s/description", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPutTSIGKeyDescriptionRequest calls the generic PutTSIGKeyDescription builder with application/json body
+func NewPutTSIGKeyDescriptionRequest(server string, serverId TSIGServerID, tsigKeyId TSIGKeyID, body PutTSIGKeyDescriptionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPutTSIGKeyDescriptionRequestWithBody(server, serverId, tsigKeyId, "application/json", bodyReader)
+}
+
+// NewPutTSIGKeyDescriptionRequestWithBody constructs an http.Request for the PutTSIGKeyDescription method, with any body, and a specified content type
+func NewPutTSIGKeyDescriptionRequestWithBody(server string, serverId TSIGServerID, tsigKeyId TSIGKeyID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "tsig_key_id", tsigKeyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/tsig-keys/%s/description", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRevealTSIGKeySecretRequest constructs an http.Request for the RevealTSIGKeySecret method
+func NewRevealTSIGKeySecretRequest(server string, serverId TSIGServerID, tsigKeyId TSIGKeyID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "tsig_key_id", tsigKeyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/tsig-keys/%s/reveal", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetTSIGKeyUsageRequest constructs an http.Request for the GetTSIGKeyUsage method
+func NewGetTSIGKeyUsageRequest(server string, serverId TSIGServerID, tsigKeyId TSIGKeyID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "tsig_key_id", tsigKeyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/tsig-keys/%s/usage", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewBrowseRRsetsRequest constructs an http.Request for the BrowseRRsets method
 func NewBrowseRRsetsRequest(server string, serverId string, zoneId string, params *BrowseRRsetsParams) (*http.Request, error) {
 	var err error
@@ -6144,6 +6985,143 @@ func NewRefreshRRsetsRequest(server string, serverId string, zoneId string) (*ht
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListZoneTransferKeysRequest constructs an http.Request for the ListZoneTransferKeys method
+func NewListZoneTransferKeysRequest(server string, serverId TSIGServerID, zoneId TransferZoneID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "zone_id", zoneId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/zones/%s/transfer-keys", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDetachZoneTransferKeyRequest constructs an http.Request for the DetachZoneTransferKey method
+func NewDetachZoneTransferKeyRequest(server string, serverId TSIGServerID, zoneId TransferZoneID, tsigKeyId TSIGKeyID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "zone_id", zoneId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "tsig_key_id", tsigKeyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/zones/%s/transfer-keys/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewAttachZoneTransferKeyRequest constructs an http.Request for the AttachZoneTransferKey method
+func NewAttachZoneTransferKeyRequest(server string, serverId TSIGServerID, zoneId TransferZoneID, tsigKeyId TSIGKeyID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "zone_id", zoneId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "tsig_key_id", tsigKeyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/zones/%s/transfer-keys/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -8927,6 +9905,74 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	RevokeCurrentIdentityTokenWithResponse(ctx context.Context, tokenId TokenID, reqEditors ...RequestEditorFn) (*RevokeCurrentIdentityTokenResponse, error)
 
+	// ListTSIGKeyDescriptionsWithResponse performs a GET /dans/servers/{server_id}/tsig-keys (the `ListTSIGKeyDescriptions` operationId) request.
+	//
+	// Lists current PowerDNS TSIG keys merged with DANS key descriptions in key ID order. Orphaned descriptions are included. No secret is returned.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListTSIGKeyDescriptionsWithResponse(ctx context.Context, serverId TSIGServerID, params *ListTSIGKeyDescriptionsParams, reqEditors ...RequestEditorFn) (*ListTSIGKeyDescriptionsResponse, error)
+
+	// CreateDescribedTSIGKeyWithBodyWithResponse performs a POST /dans/servers/{server_id}/tsig-keys (the `CreateDescribedTSIGKey` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Creates a PowerDNS TSIG key with one audited upstream request and records its description. The secret is returned only in this response.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateDescribedTSIGKeyWithBodyWithResponse(ctx context.Context, serverId TSIGServerID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateDescribedTSIGKeyResponse, error)
+
+	// CreateDescribedTSIGKeyWithResponse performs a POST /dans/servers/{server_id}/tsig-keys (the `CreateDescribedTSIGKey` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Creates a PowerDNS TSIG key with one audited upstream request and records its description. The secret is returned only in this response.
+	CreateDescribedTSIGKeyWithResponse(ctx context.Context, serverId TSIGServerID, body CreateDescribedTSIGKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateDescribedTSIGKeyResponse, error)
+
+	// DeleteDescribedTSIGKeyWithResponse performs a DELETE /dans/servers/{server_id}/tsig-keys/{tsig_key_id} (the `DeleteDescribedTSIGKey` operationId) request.
+	//
+	// Scans every zone's TSIG-ALLOW-AXFR first and refuses while any zone references the key or the scan is incomplete.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteDescribedTSIGKeyWithResponse(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*DeleteDescribedTSIGKeyResponse, error)
+
+	// GetDescribedTSIGKeyWithResponse performs a GET /dans/servers/{server_id}/tsig-keys/{tsig_key_id} (the `GetDescribedTSIGKey` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetDescribedTSIGKeyWithResponse(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*GetDescribedTSIGKeyResponse, error)
+
+	// DeleteTSIGKeyDescriptionWithResponse performs a DELETE /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description (the `DeleteTSIGKeyDescription` operationId) request.
+	//
+	// Removes an orphaned description. A description whose key still exists upstream is refused.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteTSIGKeyDescriptionWithResponse(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*DeleteTSIGKeyDescriptionResponse, error)
+
+	// PutTSIGKeyDescriptionWithBodyWithResponse performs a PUT /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description (the `PutTSIGKeyDescription` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Sets the description of a current upstream key. No upstream mutation is sent.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	PutTSIGKeyDescriptionWithBodyWithResponse(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutTSIGKeyDescriptionResponse, error)
+
+	// PutTSIGKeyDescriptionWithResponse performs a PUT /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description (the `PutTSIGKeyDescription` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Sets the description of a current upstream key. No upstream mutation is sent.
+	PutTSIGKeyDescriptionWithResponse(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, body PutTSIGKeyDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*PutTSIGKeyDescriptionResponse, error)
+
+	// RevealTSIGKeySecretWithResponse performs a POST /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/reveal (the `RevealTSIGKeySecret` operationId) request.
+	//
+	// Records a sanitized audit event, then reads the secret upstream. Returns 503 and reads nothing when the audit event cannot be retained.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	RevealTSIGKeySecretWithResponse(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*RevealTSIGKeySecretResponse, error)
+
+	// GetTSIGKeyUsageWithResponse performs a GET /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/usage (the `GetTSIGKeyUsage` operationId) request.
+	//
+	// Reads every current zone's TSIG-ALLOW-AXFR on demand. Returns 503 rather than an unreferenced result when any read fails.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetTSIGKeyUsageWithResponse(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*GetTSIGKeyUsageResponse, error)
+
 	// BrowseRRsetsWithResponse performs a GET /dans/servers/{server_id}/zones/{zone_id}/rrsets (the `BrowseRRsets` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -8936,6 +9982,25 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	RefreshRRsetsWithResponse(ctx context.Context, serverId string, zoneId string, reqEditors ...RequestEditorFn) (*RefreshRRsetsResponse, error)
+
+	// ListZoneTransferKeysWithResponse performs a GET /dans/servers/{server_id}/zones/{zone_id}/transfer-keys (the `ListZoneTransferKeys` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListZoneTransferKeysWithResponse(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, reqEditors ...RequestEditorFn) (*ListZoneTransferKeysResponse, error)
+
+	// DetachZoneTransferKeyWithResponse performs a DELETE /dans/servers/{server_id}/zones/{zone_id}/transfer-keys/{tsig_key_id} (the `DetachZoneTransferKey` operationId) request.
+	//
+	// Re-reads TSIG-ALLOW-AXFR and writes the list without the key in one audited request, preserving every other value. The key need not exist.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DetachZoneTransferKeyWithResponse(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*DetachZoneTransferKeyResponse, error)
+
+	// AttachZoneTransferKeyWithResponse performs a PUT /dans/servers/{server_id}/zones/{zone_id}/transfer-keys/{tsig_key_id} (the `AttachZoneTransferKey` operationId) request.
+	//
+	// Re-reads TSIG-ALLOW-AXFR and writes the merged list in one audited request. Not atomic with direct PowerDNS metadata writes and never retried.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	AttachZoneTransferKeyWithResponse(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*AttachZoneTransferKeyResponse, error)
 
 	// DeleteBrowserSessionWithResponse Clear this browser session without revoking its API token.
 	//
@@ -10937,6 +12002,383 @@ func (r RevokeCurrentIdentityTokenResponse) ContentType() string {
 	return ""
 }
 
+type ListTSIGKeyDescriptionsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DescribedTSIGKeyPage
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListTSIGKeyDescriptionsResponse) GetJSON200() *DescribedTSIGKeyPage {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListTSIGKeyDescriptionsResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListTSIGKeyDescriptionsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListTSIGKeyDescriptionsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListTSIGKeyDescriptionsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListTSIGKeyDescriptionsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateDescribedTSIGKeyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *TSIGKeyCreated
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateDescribedTSIGKeyResponse) GetJSON201() *TSIGKeyCreated {
+	return r.JSON201
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CreateDescribedTSIGKeyResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateDescribedTSIGKeyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateDescribedTSIGKeyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateDescribedTSIGKeyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateDescribedTSIGKeyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteDescribedTSIGKeyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *TSIGKeyInUse
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r DeleteDescribedTSIGKeyResponse) GetJSON409() *TSIGKeyInUse {
+	return r.JSON409
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DeleteDescribedTSIGKeyResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteDescribedTSIGKeyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteDescribedTSIGKeyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteDescribedTSIGKeyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteDescribedTSIGKeyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetDescribedTSIGKeyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DescribedTSIGKey
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetDescribedTSIGKeyResponse) GetJSON200() *DescribedTSIGKey {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetDescribedTSIGKeyResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetDescribedTSIGKeyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetDescribedTSIGKeyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetDescribedTSIGKeyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetDescribedTSIGKeyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteTSIGKeyDescriptionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DeleteTSIGKeyDescriptionResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteTSIGKeyDescriptionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteTSIGKeyDescriptionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteTSIGKeyDescriptionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteTSIGKeyDescriptionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PutTSIGKeyDescriptionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DescribedTSIGKey
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PutTSIGKeyDescriptionResponse) GetJSON200() *DescribedTSIGKey {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r PutTSIGKeyDescriptionResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r PutTSIGKeyDescriptionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PutTSIGKeyDescriptionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PutTSIGKeyDescriptionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PutTSIGKeyDescriptionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RevealTSIGKeySecretResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TSIGKeySecret
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RevealTSIGKeySecretResponse) GetJSON200() *TSIGKeySecret {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r RevealTSIGKeySecretResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RevealTSIGKeySecretResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RevealTSIGKeySecretResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RevealTSIGKeySecretResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RevealTSIGKeySecretResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetTSIGKeyUsageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TSIGKeyUsage
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetTSIGKeyUsageResponse) GetJSON200() *TSIGKeyUsage {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetTSIGKeyUsageResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetTSIGKeyUsageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetTSIGKeyUsageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetTSIGKeyUsageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetTSIGKeyUsageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type BrowseRRsetsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -11034,6 +12476,150 @@ func (r RefreshRRsetsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r RefreshRRsetsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListZoneTransferKeysResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ZoneTransferKeyList
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListZoneTransferKeysResponse) GetJSON200() *ZoneTransferKeyList {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListZoneTransferKeysResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListZoneTransferKeysResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListZoneTransferKeysResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListZoneTransferKeysResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListZoneTransferKeysResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DetachZoneTransferKeyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ZoneTransferKeyList
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DetachZoneTransferKeyResponse) GetJSON200() *ZoneTransferKeyList {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DetachZoneTransferKeyResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DetachZoneTransferKeyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DetachZoneTransferKeyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DetachZoneTransferKeyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DetachZoneTransferKeyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type AttachZoneTransferKeyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ZoneTransferKeyList
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r AttachZoneTransferKeyResponse) GetJSON200() *ZoneTransferKeyList {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r AttachZoneTransferKeyResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r AttachZoneTransferKeyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AttachZoneTransferKeyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AttachZoneTransferKeyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AttachZoneTransferKeyResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -13942,6 +15528,134 @@ func (c *ClientWithResponses) RevokeCurrentIdentityTokenWithResponse(ctx context
 	return ParseRevokeCurrentIdentityTokenResponse(rsp)
 }
 
+// ListTSIGKeyDescriptionsWithResponse performs a GET /dans/servers/{server_id}/tsig-keys (the `ListTSIGKeyDescriptions` operationId) request.
+//
+// Lists current PowerDNS TSIG keys merged with DANS key descriptions in key ID order. Orphaned descriptions are included. No secret is returned.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListTSIGKeyDescriptionsWithResponse(ctx context.Context, serverId TSIGServerID, params *ListTSIGKeyDescriptionsParams, reqEditors ...RequestEditorFn) (*ListTSIGKeyDescriptionsResponse, error) {
+	rsp, err := c.ListTSIGKeyDescriptions(ctx, serverId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListTSIGKeyDescriptionsResponse(rsp)
+}
+
+// CreateDescribedTSIGKeyWithBodyWithResponse performs a POST /dans/servers/{server_id}/tsig-keys (the `CreateDescribedTSIGKey` operationId) request,
+// with any type of body and a specified content type.
+//
+// Creates a PowerDNS TSIG key with one audited upstream request and records its description. The secret is returned only in this response.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateDescribedTSIGKeyWithBodyWithResponse(ctx context.Context, serverId TSIGServerID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateDescribedTSIGKeyResponse, error) {
+	rsp, err := c.CreateDescribedTSIGKeyWithBody(ctx, serverId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateDescribedTSIGKeyResponse(rsp)
+}
+
+// CreateDescribedTSIGKeyWithResponse performs a POST /dans/servers/{server_id}/tsig-keys (the `CreateDescribedTSIGKey` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Creates a PowerDNS TSIG key with one audited upstream request and records its description. The secret is returned only in this response.
+func (c *ClientWithResponses) CreateDescribedTSIGKeyWithResponse(ctx context.Context, serverId TSIGServerID, body CreateDescribedTSIGKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateDescribedTSIGKeyResponse, error) {
+	rsp, err := c.CreateDescribedTSIGKey(ctx, serverId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateDescribedTSIGKeyResponse(rsp)
+}
+
+// DeleteDescribedTSIGKeyWithResponse performs a DELETE /dans/servers/{server_id}/tsig-keys/{tsig_key_id} (the `DeleteDescribedTSIGKey` operationId) request.
+//
+// Scans every zone's TSIG-ALLOW-AXFR first and refuses while any zone references the key or the scan is incomplete.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteDescribedTSIGKeyWithResponse(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*DeleteDescribedTSIGKeyResponse, error) {
+	rsp, err := c.DeleteDescribedTSIGKey(ctx, serverId, tsigKeyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteDescribedTSIGKeyResponse(rsp)
+}
+
+// GetDescribedTSIGKeyWithResponse performs a GET /dans/servers/{server_id}/tsig-keys/{tsig_key_id} (the `GetDescribedTSIGKey` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetDescribedTSIGKeyWithResponse(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*GetDescribedTSIGKeyResponse, error) {
+	rsp, err := c.GetDescribedTSIGKey(ctx, serverId, tsigKeyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetDescribedTSIGKeyResponse(rsp)
+}
+
+// DeleteTSIGKeyDescriptionWithResponse performs a DELETE /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description (the `DeleteTSIGKeyDescription` operationId) request.
+//
+// Removes an orphaned description. A description whose key still exists upstream is refused.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteTSIGKeyDescriptionWithResponse(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*DeleteTSIGKeyDescriptionResponse, error) {
+	rsp, err := c.DeleteTSIGKeyDescription(ctx, serverId, tsigKeyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteTSIGKeyDescriptionResponse(rsp)
+}
+
+// PutTSIGKeyDescriptionWithBodyWithResponse performs a PUT /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description (the `PutTSIGKeyDescription` operationId) request,
+// with any type of body and a specified content type.
+//
+// Sets the description of a current upstream key. No upstream mutation is sent.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PutTSIGKeyDescriptionWithBodyWithResponse(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutTSIGKeyDescriptionResponse, error) {
+	rsp, err := c.PutTSIGKeyDescriptionWithBody(ctx, serverId, tsigKeyId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePutTSIGKeyDescriptionResponse(rsp)
+}
+
+// PutTSIGKeyDescriptionWithResponse performs a PUT /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description (the `PutTSIGKeyDescription` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Sets the description of a current upstream key. No upstream mutation is sent.
+func (c *ClientWithResponses) PutTSIGKeyDescriptionWithResponse(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, body PutTSIGKeyDescriptionJSONRequestBody, reqEditors ...RequestEditorFn) (*PutTSIGKeyDescriptionResponse, error) {
+	rsp, err := c.PutTSIGKeyDescription(ctx, serverId, tsigKeyId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePutTSIGKeyDescriptionResponse(rsp)
+}
+
+// RevealTSIGKeySecretWithResponse performs a POST /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/reveal (the `RevealTSIGKeySecret` operationId) request.
+//
+// Records a sanitized audit event, then reads the secret upstream. Returns 503 and reads nothing when the audit event cannot be retained.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) RevealTSIGKeySecretWithResponse(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*RevealTSIGKeySecretResponse, error) {
+	rsp, err := c.RevealTSIGKeySecret(ctx, serverId, tsigKeyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevealTSIGKeySecretResponse(rsp)
+}
+
+// GetTSIGKeyUsageWithResponse performs a GET /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/usage (the `GetTSIGKeyUsage` operationId) request.
+//
+// Reads every current zone's TSIG-ALLOW-AXFR on demand. Returns 503 rather than an unreferenced result when any read fails.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetTSIGKeyUsageWithResponse(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*GetTSIGKeyUsageResponse, error) {
+	rsp, err := c.GetTSIGKeyUsage(ctx, serverId, tsigKeyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetTSIGKeyUsageResponse(rsp)
+}
+
 // BrowseRRsetsWithResponse performs a GET /dans/servers/{server_id}/zones/{zone_id}/rrsets (the `BrowseRRsets` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -13962,6 +15676,43 @@ func (c *ClientWithResponses) RefreshRRsetsWithResponse(ctx context.Context, ser
 		return nil, err
 	}
 	return ParseRefreshRRsetsResponse(rsp)
+}
+
+// ListZoneTransferKeysWithResponse performs a GET /dans/servers/{server_id}/zones/{zone_id}/transfer-keys (the `ListZoneTransferKeys` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListZoneTransferKeysWithResponse(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, reqEditors ...RequestEditorFn) (*ListZoneTransferKeysResponse, error) {
+	rsp, err := c.ListZoneTransferKeys(ctx, serverId, zoneId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListZoneTransferKeysResponse(rsp)
+}
+
+// DetachZoneTransferKeyWithResponse performs a DELETE /dans/servers/{server_id}/zones/{zone_id}/transfer-keys/{tsig_key_id} (the `DetachZoneTransferKey` operationId) request.
+//
+// Re-reads TSIG-ALLOW-AXFR and writes the list without the key in one audited request, preserving every other value. The key need not exist.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DetachZoneTransferKeyWithResponse(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*DetachZoneTransferKeyResponse, error) {
+	rsp, err := c.DetachZoneTransferKey(ctx, serverId, zoneId, tsigKeyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDetachZoneTransferKeyResponse(rsp)
+}
+
+// AttachZoneTransferKeyWithResponse performs a PUT /dans/servers/{server_id}/zones/{zone_id}/transfer-keys/{tsig_key_id} (the `AttachZoneTransferKey` operationId) request.
+//
+// Re-reads TSIG-ALLOW-AXFR and writes the merged list in one audited request. Not atomic with direct PowerDNS metadata writes and never retried.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) AttachZoneTransferKeyWithResponse(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*AttachZoneTransferKeyResponse, error) {
+	rsp, err := c.AttachZoneTransferKey(ctx, serverId, zoneId, tsigKeyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAttachZoneTransferKeyResponse(rsp)
 }
 
 // DeleteBrowserSessionWithResponse Clear this browser session without revoking its API token.
@@ -15963,6 +17714,269 @@ func ParseRevokeCurrentIdentityTokenResponse(rsp *http.Response) (*RevokeCurrent
 	return response, nil
 }
 
+// ParseListTSIGKeyDescriptionsResponse parses an HTTP response from a ListTSIGKeyDescriptionsWithResponse call
+func ParseListTSIGKeyDescriptionsResponse(rsp *http.Response) (*ListTSIGKeyDescriptionsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListTSIGKeyDescriptionsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DescribedTSIGKeyPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateDescribedTSIGKeyResponse parses an HTTP response from a CreateDescribedTSIGKeyWithResponse call
+func ParseCreateDescribedTSIGKeyResponse(rsp *http.Response) (*CreateDescribedTSIGKeyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateDescribedTSIGKeyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest TSIGKeyCreated
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteDescribedTSIGKeyResponse parses an HTTP response from a DeleteDescribedTSIGKeyWithResponse call
+func ParseDeleteDescribedTSIGKeyResponse(rsp *http.Response) (*DeleteDescribedTSIGKeyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteDescribedTSIGKeyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest TSIGKeyInUse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetDescribedTSIGKeyResponse parses an HTTP response from a GetDescribedTSIGKeyWithResponse call
+func ParseGetDescribedTSIGKeyResponse(rsp *http.Response) (*GetDescribedTSIGKeyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetDescribedTSIGKeyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DescribedTSIGKey
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteTSIGKeyDescriptionResponse parses an HTTP response from a DeleteTSIGKeyDescriptionWithResponse call
+func ParseDeleteTSIGKeyDescriptionResponse(rsp *http.Response) (*DeleteTSIGKeyDescriptionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteTSIGKeyDescriptionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePutTSIGKeyDescriptionResponse parses an HTTP response from a PutTSIGKeyDescriptionWithResponse call
+func ParsePutTSIGKeyDescriptionResponse(rsp *http.Response) (*PutTSIGKeyDescriptionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PutTSIGKeyDescriptionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DescribedTSIGKey
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRevealTSIGKeySecretResponse parses an HTTP response from a RevealTSIGKeySecretWithResponse call
+func ParseRevealTSIGKeySecretResponse(rsp *http.Response) (*RevealTSIGKeySecretResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RevealTSIGKeySecretResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TSIGKeySecret
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetTSIGKeyUsageResponse parses an HTTP response from a GetTSIGKeyUsageWithResponse call
+func ParseGetTSIGKeyUsageResponse(rsp *http.Response) (*GetTSIGKeyUsageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetTSIGKeyUsageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TSIGKeyUsage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseBrowseRRsetsResponse parses an HTTP response from a BrowseRRsetsWithResponse call
 func ParseBrowseRRsetsResponse(rsp *http.Response) (*BrowseRRsetsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -16023,6 +18037,105 @@ func ParseRefreshRRsetsResponse(rsp *http.Response) (*RefreshRRsetsResponse, err
 			return nil, err
 		}
 		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListZoneTransferKeysResponse parses an HTTP response from a ListZoneTransferKeysWithResponse call
+func ParseListZoneTransferKeysResponse(rsp *http.Response) (*ListZoneTransferKeysResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListZoneTransferKeysResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ZoneTransferKeyList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDetachZoneTransferKeyResponse parses an HTTP response from a DetachZoneTransferKeyWithResponse call
+func ParseDetachZoneTransferKeyResponse(rsp *http.Response) (*DetachZoneTransferKeyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DetachZoneTransferKeyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ZoneTransferKeyList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseAttachZoneTransferKeyResponse parses an HTTP response from a AttachZoneTransferKeyWithResponse call
+func ParseAttachZoneTransferKeyResponse(rsp *http.Response) (*AttachZoneTransferKeyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AttachZoneTransferKeyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ZoneTransferKeyList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest DansError
@@ -17874,11 +19987,44 @@ type ServerInterface interface {
 	// (DELETE /dans/me/tokens/{token_id})
 	RevokeCurrentIdentityToken(w http.ResponseWriter, r *http.Request, tokenId TokenID)
 
+	// (GET /dans/servers/{server_id}/tsig-keys)
+	ListTSIGKeyDescriptions(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, params ListTSIGKeyDescriptionsParams)
+
+	// (POST /dans/servers/{server_id}/tsig-keys)
+	CreateDescribedTSIGKey(w http.ResponseWriter, r *http.Request, serverId TSIGServerID)
+
+	// (DELETE /dans/servers/{server_id}/tsig-keys/{tsig_key_id})
+	DeleteDescribedTSIGKey(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, tsigKeyId TSIGKeyID)
+
+	// (GET /dans/servers/{server_id}/tsig-keys/{tsig_key_id})
+	GetDescribedTSIGKey(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, tsigKeyId TSIGKeyID)
+
+	// (DELETE /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description)
+	DeleteTSIGKeyDescription(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, tsigKeyId TSIGKeyID)
+
+	// (PUT /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description)
+	PutTSIGKeyDescription(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, tsigKeyId TSIGKeyID)
+
+	// (POST /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/reveal)
+	RevealTSIGKeySecret(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, tsigKeyId TSIGKeyID)
+
+	// (GET /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/usage)
+	GetTSIGKeyUsage(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, tsigKeyId TSIGKeyID)
+
 	// (GET /dans/servers/{server_id}/zones/{zone_id}/rrsets)
 	BrowseRRsets(w http.ResponseWriter, r *http.Request, serverId string, zoneId string, params BrowseRRsetsParams)
 
 	// (POST /dans/servers/{server_id}/zones/{zone_id}/rrsets/refresh)
 	RefreshRRsets(w http.ResponseWriter, r *http.Request, serverId string, zoneId string)
+
+	// (GET /dans/servers/{server_id}/zones/{zone_id}/transfer-keys)
+	ListZoneTransferKeys(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, zoneId TransferZoneID)
+
+	// (DELETE /dans/servers/{server_id}/zones/{zone_id}/transfer-keys/{tsig_key_id})
+	DetachZoneTransferKey(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, zoneId TransferZoneID, tsigKeyId TSIGKeyID)
+
+	// (PUT /dans/servers/{server_id}/zones/{zone_id}/transfer-keys/{tsig_key_id})
+	AttachZoneTransferKey(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, zoneId TransferZoneID, tsigKeyId TSIGKeyID)
 	// DeleteBrowserSession Clear this browser session without revoking its API token.
 	// (DELETE /dans/session)
 	DeleteBrowserSession(w http.ResponseWriter, r *http.Request)
@@ -19392,6 +21538,310 @@ func (siw *ServerInterfaceWrapper) RevokeCurrentIdentityToken(w http.ResponseWri
 	handler.ServeHTTP(w, r)
 }
 
+// ListTSIGKeyDescriptions operation middleware
+func (siw *ServerInterfaceWrapper) ListTSIGKeyDescriptions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTSIGKeyDescriptionsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "name_prefix" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "name_prefix", r.URL.Query(), &params.NamePrefix, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "name_prefix"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name_prefix", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTSIGKeyDescriptions(w, r, serverId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateDescribedTSIGKey operation middleware
+func (siw *ServerInterfaceWrapper) CreateDescribedTSIGKey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateDescribedTSIGKey(w, r, serverId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteDescribedTSIGKey operation middleware
+func (siw *ServerInterfaceWrapper) DeleteDescribedTSIGKey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "tsig_key_id" -------------
+	var tsigKeyId TSIGKeyID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tsig_key_id", r.PathValue("tsig_key_id"), &tsigKeyId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tsig_key_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteDescribedTSIGKey(w, r, serverId, tsigKeyId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetDescribedTSIGKey operation middleware
+func (siw *ServerInterfaceWrapper) GetDescribedTSIGKey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "tsig_key_id" -------------
+	var tsigKeyId TSIGKeyID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tsig_key_id", r.PathValue("tsig_key_id"), &tsigKeyId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tsig_key_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDescribedTSIGKey(w, r, serverId, tsigKeyId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteTSIGKeyDescription operation middleware
+func (siw *ServerInterfaceWrapper) DeleteTSIGKeyDescription(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "tsig_key_id" -------------
+	var tsigKeyId TSIGKeyID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tsig_key_id", r.PathValue("tsig_key_id"), &tsigKeyId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tsig_key_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteTSIGKeyDescription(w, r, serverId, tsigKeyId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutTSIGKeyDescription operation middleware
+func (siw *ServerInterfaceWrapper) PutTSIGKeyDescription(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "tsig_key_id" -------------
+	var tsigKeyId TSIGKeyID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tsig_key_id", r.PathValue("tsig_key_id"), &tsigKeyId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tsig_key_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutTSIGKeyDescription(w, r, serverId, tsigKeyId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevealTSIGKeySecret operation middleware
+func (siw *ServerInterfaceWrapper) RevealTSIGKeySecret(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "tsig_key_id" -------------
+	var tsigKeyId TSIGKeyID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tsig_key_id", r.PathValue("tsig_key_id"), &tsigKeyId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tsig_key_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevealTSIGKeySecret(w, r, serverId, tsigKeyId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTSIGKeyUsage operation middleware
+func (siw *ServerInterfaceWrapper) GetTSIGKeyUsage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "tsig_key_id" -------------
+	var tsigKeyId TSIGKeyID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tsig_key_id", r.PathValue("tsig_key_id"), &tsigKeyId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tsig_key_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTSIGKeyUsage(w, r, serverId, tsigKeyId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // BrowseRRsets operation middleware
 func (siw *ServerInterfaceWrapper) BrowseRRsets(w http.ResponseWriter, r *http.Request) {
 
@@ -19508,6 +21958,129 @@ func (siw *ServerInterfaceWrapper) RefreshRRsets(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RefreshRRsets(w, r, serverId, zoneId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListZoneTransferKeys operation middleware
+func (siw *ServerInterfaceWrapper) ListZoneTransferKeys(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "zone_id" -------------
+	var zoneId TransferZoneID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "zone_id", r.PathValue("zone_id"), &zoneId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "zone_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListZoneTransferKeys(w, r, serverId, zoneId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DetachZoneTransferKey operation middleware
+func (siw *ServerInterfaceWrapper) DetachZoneTransferKey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "zone_id" -------------
+	var zoneId TransferZoneID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "zone_id", r.PathValue("zone_id"), &zoneId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "zone_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "tsig_key_id" -------------
+	var tsigKeyId TSIGKeyID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tsig_key_id", r.PathValue("tsig_key_id"), &tsigKeyId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tsig_key_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DetachZoneTransferKey(w, r, serverId, zoneId, tsigKeyId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AttachZoneTransferKey operation middleware
+func (siw *ServerInterfaceWrapper) AttachZoneTransferKey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "zone_id" -------------
+	var zoneId TransferZoneID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "zone_id", r.PathValue("zone_id"), &zoneId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "zone_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "tsig_key_id" -------------
+	var tsigKeyId TSIGKeyID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tsig_key_id", r.PathValue("tsig_key_id"), &tsigKeyId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tsig_key_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AttachZoneTransferKey(w, r, serverId, zoneId, tsigKeyId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -21563,8 +24136,19 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/me/tokens", wrapper.ListCurrentIdentityTokens)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dans/me/tokens", wrapper.CreateCurrentIdentityToken)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/dans/me/tokens/{token_id}", wrapper.RevokeCurrentIdentityToken)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/servers/{server_id}/tsig-keys", wrapper.ListTSIGKeyDescriptions)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dans/servers/{server_id}/tsig-keys", wrapper.CreateDescribedTSIGKey)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/dans/servers/{server_id}/tsig-keys/{tsig_key_id}", wrapper.DeleteDescribedTSIGKey)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/servers/{server_id}/tsig-keys/{tsig_key_id}", wrapper.GetDescribedTSIGKey)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description", wrapper.DeleteTSIGKeyDescription)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description", wrapper.PutTSIGKeyDescription)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dans/servers/{server_id}/tsig-keys/{tsig_key_id}/reveal", wrapper.RevealTSIGKeySecret)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/servers/{server_id}/tsig-keys/{tsig_key_id}/usage", wrapper.GetTSIGKeyUsage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/servers/{server_id}/zones/{zone_id}/rrsets", wrapper.BrowseRRsets)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dans/servers/{server_id}/zones/{zone_id}/rrsets/refresh", wrapper.RefreshRRsets)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/servers/{server_id}/zones/{zone_id}/transfer-keys", wrapper.ListZoneTransferKeys)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/dans/servers/{server_id}/zones/{zone_id}/transfer-keys/{tsig_key_id}", wrapper.DetachZoneTransferKey)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/dans/servers/{server_id}/zones/{zone_id}/transfer-keys/{tsig_key_id}", wrapper.AttachZoneTransferKey)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/dans/session", wrapper.DeleteBrowserSession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dans/session", wrapper.CreateBrowserSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/zone-bindings", wrapper.ListZoneBindings)
@@ -22900,6 +25484,329 @@ func (response RevokeCurrentIdentityTokendefaultJSONResponse) VisitRevokeCurrent
 	return err
 }
 
+type ListTSIGKeyDescriptionsRequestObject struct {
+	ServerId TSIGServerID `json:"server_id"`
+	Params   ListTSIGKeyDescriptionsParams
+}
+
+type ListTSIGKeyDescriptionsResponseObject interface {
+	VisitListTSIGKeyDescriptionsResponse(w http.ResponseWriter) error
+}
+
+type ListTSIGKeyDescriptions200JSONResponse DescribedTSIGKeyPage
+
+func (response ListTSIGKeyDescriptions200JSONResponse) VisitListTSIGKeyDescriptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTSIGKeyDescriptionsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListTSIGKeyDescriptionsdefaultJSONResponse) VisitListTSIGKeyDescriptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateDescribedTSIGKeyRequestObject struct {
+	ServerId TSIGServerID `json:"server_id"`
+	Body     *CreateDescribedTSIGKeyJSONRequestBody
+}
+
+type CreateDescribedTSIGKeyResponseObject interface {
+	VisitCreateDescribedTSIGKeyResponse(w http.ResponseWriter) error
+}
+
+type CreateDescribedTSIGKey201JSONResponse TSIGKeyCreated
+
+func (response CreateDescribedTSIGKey201JSONResponse) VisitCreateDescribedTSIGKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateDescribedTSIGKeydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateDescribedTSIGKeydefaultJSONResponse) VisitCreateDescribedTSIGKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteDescribedTSIGKeyRequestObject struct {
+	ServerId  TSIGServerID `json:"server_id"`
+	TsigKeyId TSIGKeyID    `json:"tsig_key_id"`
+}
+
+type DeleteDescribedTSIGKeyResponseObject interface {
+	VisitDeleteDescribedTSIGKeyResponse(w http.ResponseWriter) error
+}
+
+type DeleteDescribedTSIGKey204Response struct {
+}
+
+func (response DeleteDescribedTSIGKey204Response) VisitDeleteDescribedTSIGKeyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteDescribedTSIGKey409JSONResponse TSIGKeyInUse
+
+func (response DeleteDescribedTSIGKey409JSONResponse) VisitDeleteDescribedTSIGKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteDescribedTSIGKeydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteDescribedTSIGKeydefaultJSONResponse) VisitDeleteDescribedTSIGKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDescribedTSIGKeyRequestObject struct {
+	ServerId  TSIGServerID `json:"server_id"`
+	TsigKeyId TSIGKeyID    `json:"tsig_key_id"`
+}
+
+type GetDescribedTSIGKeyResponseObject interface {
+	VisitGetDescribedTSIGKeyResponse(w http.ResponseWriter) error
+}
+
+type GetDescribedTSIGKey200JSONResponse DescribedTSIGKey
+
+func (response GetDescribedTSIGKey200JSONResponse) VisitGetDescribedTSIGKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDescribedTSIGKeydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetDescribedTSIGKeydefaultJSONResponse) VisitGetDescribedTSIGKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTSIGKeyDescriptionRequestObject struct {
+	ServerId  TSIGServerID `json:"server_id"`
+	TsigKeyId TSIGKeyID    `json:"tsig_key_id"`
+}
+
+type DeleteTSIGKeyDescriptionResponseObject interface {
+	VisitDeleteTSIGKeyDescriptionResponse(w http.ResponseWriter) error
+}
+
+type DeleteTSIGKeyDescription204Response struct {
+}
+
+func (response DeleteTSIGKeyDescription204Response) VisitDeleteTSIGKeyDescriptionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteTSIGKeyDescriptiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteTSIGKeyDescriptiondefaultJSONResponse) VisitDeleteTSIGKeyDescriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutTSIGKeyDescriptionRequestObject struct {
+	ServerId  TSIGServerID `json:"server_id"`
+	TsigKeyId TSIGKeyID    `json:"tsig_key_id"`
+	Body      *PutTSIGKeyDescriptionJSONRequestBody
+}
+
+type PutTSIGKeyDescriptionResponseObject interface {
+	VisitPutTSIGKeyDescriptionResponse(w http.ResponseWriter) error
+}
+
+type PutTSIGKeyDescription200JSONResponse DescribedTSIGKey
+
+func (response PutTSIGKeyDescription200JSONResponse) VisitPutTSIGKeyDescriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutTSIGKeyDescriptiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutTSIGKeyDescriptiondefaultJSONResponse) VisitPutTSIGKeyDescriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevealTSIGKeySecretRequestObject struct {
+	ServerId  TSIGServerID `json:"server_id"`
+	TsigKeyId TSIGKeyID    `json:"tsig_key_id"`
+}
+
+type RevealTSIGKeySecretResponseObject interface {
+	VisitRevealTSIGKeySecretResponse(w http.ResponseWriter) error
+}
+
+type RevealTSIGKeySecret200JSONResponse TSIGKeySecret
+
+func (response RevealTSIGKeySecret200JSONResponse) VisitRevealTSIGKeySecretResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevealTSIGKeySecretdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RevealTSIGKeySecretdefaultJSONResponse) VisitRevealTSIGKeySecretResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTSIGKeyUsageRequestObject struct {
+	ServerId  TSIGServerID `json:"server_id"`
+	TsigKeyId TSIGKeyID    `json:"tsig_key_id"`
+}
+
+type GetTSIGKeyUsageResponseObject interface {
+	VisitGetTSIGKeyUsageResponse(w http.ResponseWriter) error
+}
+
+type GetTSIGKeyUsage200JSONResponse TSIGKeyUsage
+
+func (response GetTSIGKeyUsage200JSONResponse) VisitGetTSIGKeyUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTSIGKeyUsagedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetTSIGKeyUsagedefaultJSONResponse) VisitGetTSIGKeyUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type BrowseRRsetsRequestObject struct {
 	ServerId string `json:"server_id"`
 	ZoneId   string `json:"zone_id"`
@@ -22984,6 +25891,128 @@ type RefreshRRsetsdefaultJSONResponse struct {
 }
 
 func (response RefreshRRsetsdefaultJSONResponse) VisitRefreshRRsetsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListZoneTransferKeysRequestObject struct {
+	ServerId TSIGServerID   `json:"server_id"`
+	ZoneId   TransferZoneID `json:"zone_id"`
+}
+
+type ListZoneTransferKeysResponseObject interface {
+	VisitListZoneTransferKeysResponse(w http.ResponseWriter) error
+}
+
+type ListZoneTransferKeys200JSONResponse ZoneTransferKeyList
+
+func (response ListZoneTransferKeys200JSONResponse) VisitListZoneTransferKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListZoneTransferKeysdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListZoneTransferKeysdefaultJSONResponse) VisitListZoneTransferKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DetachZoneTransferKeyRequestObject struct {
+	ServerId  TSIGServerID   `json:"server_id"`
+	ZoneId    TransferZoneID `json:"zone_id"`
+	TsigKeyId TSIGKeyID      `json:"tsig_key_id"`
+}
+
+type DetachZoneTransferKeyResponseObject interface {
+	VisitDetachZoneTransferKeyResponse(w http.ResponseWriter) error
+}
+
+type DetachZoneTransferKey200JSONResponse ZoneTransferKeyList
+
+func (response DetachZoneTransferKey200JSONResponse) VisitDetachZoneTransferKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DetachZoneTransferKeydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DetachZoneTransferKeydefaultJSONResponse) VisitDetachZoneTransferKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AttachZoneTransferKeyRequestObject struct {
+	ServerId  TSIGServerID   `json:"server_id"`
+	ZoneId    TransferZoneID `json:"zone_id"`
+	TsigKeyId TSIGKeyID      `json:"tsig_key_id"`
+}
+
+type AttachZoneTransferKeyResponseObject interface {
+	VisitAttachZoneTransferKeyResponse(w http.ResponseWriter) error
+}
+
+type AttachZoneTransferKey200JSONResponse ZoneTransferKeyList
+
+func (response AttachZoneTransferKey200JSONResponse) VisitAttachZoneTransferKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AttachZoneTransferKeydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response AttachZoneTransferKeydefaultJSONResponse) VisitAttachZoneTransferKeyResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -25177,11 +28206,44 @@ type StrictServerInterface interface {
 	// (DELETE /dans/me/tokens/{token_id})
 	RevokeCurrentIdentityToken(ctx context.Context, request RevokeCurrentIdentityTokenRequestObject) (RevokeCurrentIdentityTokenResponseObject, error)
 
+	// (GET /dans/servers/{server_id}/tsig-keys)
+	ListTSIGKeyDescriptions(ctx context.Context, request ListTSIGKeyDescriptionsRequestObject) (ListTSIGKeyDescriptionsResponseObject, error)
+
+	// (POST /dans/servers/{server_id}/tsig-keys)
+	CreateDescribedTSIGKey(ctx context.Context, request CreateDescribedTSIGKeyRequestObject) (CreateDescribedTSIGKeyResponseObject, error)
+
+	// (DELETE /dans/servers/{server_id}/tsig-keys/{tsig_key_id})
+	DeleteDescribedTSIGKey(ctx context.Context, request DeleteDescribedTSIGKeyRequestObject) (DeleteDescribedTSIGKeyResponseObject, error)
+
+	// (GET /dans/servers/{server_id}/tsig-keys/{tsig_key_id})
+	GetDescribedTSIGKey(ctx context.Context, request GetDescribedTSIGKeyRequestObject) (GetDescribedTSIGKeyResponseObject, error)
+
+	// (DELETE /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description)
+	DeleteTSIGKeyDescription(ctx context.Context, request DeleteTSIGKeyDescriptionRequestObject) (DeleteTSIGKeyDescriptionResponseObject, error)
+
+	// (PUT /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description)
+	PutTSIGKeyDescription(ctx context.Context, request PutTSIGKeyDescriptionRequestObject) (PutTSIGKeyDescriptionResponseObject, error)
+
+	// (POST /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/reveal)
+	RevealTSIGKeySecret(ctx context.Context, request RevealTSIGKeySecretRequestObject) (RevealTSIGKeySecretResponseObject, error)
+
+	// (GET /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/usage)
+	GetTSIGKeyUsage(ctx context.Context, request GetTSIGKeyUsageRequestObject) (GetTSIGKeyUsageResponseObject, error)
+
 	// (GET /dans/servers/{server_id}/zones/{zone_id}/rrsets)
 	BrowseRRsets(ctx context.Context, request BrowseRRsetsRequestObject) (BrowseRRsetsResponseObject, error)
 
 	// (POST /dans/servers/{server_id}/zones/{zone_id}/rrsets/refresh)
 	RefreshRRsets(ctx context.Context, request RefreshRRsetsRequestObject) (RefreshRRsetsResponseObject, error)
+
+	// (GET /dans/servers/{server_id}/zones/{zone_id}/transfer-keys)
+	ListZoneTransferKeys(ctx context.Context, request ListZoneTransferKeysRequestObject) (ListZoneTransferKeysResponseObject, error)
+
+	// (DELETE /dans/servers/{server_id}/zones/{zone_id}/transfer-keys/{tsig_key_id})
+	DetachZoneTransferKey(ctx context.Context, request DetachZoneTransferKeyRequestObject) (DetachZoneTransferKeyResponseObject, error)
+
+	// (PUT /dans/servers/{server_id}/zones/{zone_id}/transfer-keys/{tsig_key_id})
+	AttachZoneTransferKey(ctx context.Context, request AttachZoneTransferKeyRequestObject) (AttachZoneTransferKeyResponseObject, error)
 	// DeleteBrowserSession Clear this browser session without revoking its API token.
 	// (DELETE /dans/session)
 	DeleteBrowserSession(ctx context.Context, request DeleteBrowserSessionRequestObject) (DeleteBrowserSessionResponseObject, error)
@@ -26234,6 +29296,235 @@ func (sh *strictHandler) RevokeCurrentIdentityToken(w http.ResponseWriter, r *ht
 	}
 }
 
+// ListTSIGKeyDescriptions operation middleware
+func (sh *strictHandler) ListTSIGKeyDescriptions(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, params ListTSIGKeyDescriptionsParams) {
+	var request ListTSIGKeyDescriptionsRequestObject
+
+	request.ServerId = serverId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListTSIGKeyDescriptions(ctx, request.(ListTSIGKeyDescriptionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTSIGKeyDescriptions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTSIGKeyDescriptionsResponseObject); ok {
+		if err := validResponse.VisitListTSIGKeyDescriptionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateDescribedTSIGKey operation middleware
+func (sh *strictHandler) CreateDescribedTSIGKey(w http.ResponseWriter, r *http.Request, serverId TSIGServerID) {
+	var request CreateDescribedTSIGKeyRequestObject
+
+	request.ServerId = serverId
+
+	var body CreateDescribedTSIGKeyJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateDescribedTSIGKey(ctx, request.(CreateDescribedTSIGKeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateDescribedTSIGKey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateDescribedTSIGKeyResponseObject); ok {
+		if err := validResponse.VisitCreateDescribedTSIGKeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteDescribedTSIGKey operation middleware
+func (sh *strictHandler) DeleteDescribedTSIGKey(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, tsigKeyId TSIGKeyID) {
+	var request DeleteDescribedTSIGKeyRequestObject
+
+	request.ServerId = serverId
+	request.TsigKeyId = tsigKeyId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteDescribedTSIGKey(ctx, request.(DeleteDescribedTSIGKeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteDescribedTSIGKey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteDescribedTSIGKeyResponseObject); ok {
+		if err := validResponse.VisitDeleteDescribedTSIGKeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetDescribedTSIGKey operation middleware
+func (sh *strictHandler) GetDescribedTSIGKey(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, tsigKeyId TSIGKeyID) {
+	var request GetDescribedTSIGKeyRequestObject
+
+	request.ServerId = serverId
+	request.TsigKeyId = tsigKeyId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetDescribedTSIGKey(ctx, request.(GetDescribedTSIGKeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetDescribedTSIGKey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetDescribedTSIGKeyResponseObject); ok {
+		if err := validResponse.VisitGetDescribedTSIGKeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteTSIGKeyDescription operation middleware
+func (sh *strictHandler) DeleteTSIGKeyDescription(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, tsigKeyId TSIGKeyID) {
+	var request DeleteTSIGKeyDescriptionRequestObject
+
+	request.ServerId = serverId
+	request.TsigKeyId = tsigKeyId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteTSIGKeyDescription(ctx, request.(DeleteTSIGKeyDescriptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteTSIGKeyDescription")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteTSIGKeyDescriptionResponseObject); ok {
+		if err := validResponse.VisitDeleteTSIGKeyDescriptionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutTSIGKeyDescription operation middleware
+func (sh *strictHandler) PutTSIGKeyDescription(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, tsigKeyId TSIGKeyID) {
+	var request PutTSIGKeyDescriptionRequestObject
+
+	request.ServerId = serverId
+	request.TsigKeyId = tsigKeyId
+
+	var body PutTSIGKeyDescriptionJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PutTSIGKeyDescription(ctx, request.(PutTSIGKeyDescriptionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutTSIGKeyDescription")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutTSIGKeyDescriptionResponseObject); ok {
+		if err := validResponse.VisitPutTSIGKeyDescriptionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RevealTSIGKeySecret operation middleware
+func (sh *strictHandler) RevealTSIGKeySecret(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, tsigKeyId TSIGKeyID) {
+	var request RevealTSIGKeySecretRequestObject
+
+	request.ServerId = serverId
+	request.TsigKeyId = tsigKeyId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RevealTSIGKeySecret(ctx, request.(RevealTSIGKeySecretRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RevealTSIGKeySecret")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RevealTSIGKeySecretResponseObject); ok {
+		if err := validResponse.VisitRevealTSIGKeySecretResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTSIGKeyUsage operation middleware
+func (sh *strictHandler) GetTSIGKeyUsage(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, tsigKeyId TSIGKeyID) {
+	var request GetTSIGKeyUsageRequestObject
+
+	request.ServerId = serverId
+	request.TsigKeyId = tsigKeyId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetTSIGKeyUsage(ctx, request.(GetTSIGKeyUsageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTSIGKeyUsage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTSIGKeyUsageResponseObject); ok {
+		if err := validResponse.VisitGetTSIGKeyUsageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // BrowseRRsets operation middleware
 func (sh *strictHandler) BrowseRRsets(w http.ResponseWriter, r *http.Request, serverId string, zoneId string, params BrowseRRsetsParams) {
 	var request BrowseRRsetsRequestObject
@@ -26282,6 +29573,89 @@ func (sh *strictHandler) RefreshRRsets(w http.ResponseWriter, r *http.Request, s
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RefreshRRsetsResponseObject); ok {
 		if err := validResponse.VisitRefreshRRsetsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListZoneTransferKeys operation middleware
+func (sh *strictHandler) ListZoneTransferKeys(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, zoneId TransferZoneID) {
+	var request ListZoneTransferKeysRequestObject
+
+	request.ServerId = serverId
+	request.ZoneId = zoneId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListZoneTransferKeys(ctx, request.(ListZoneTransferKeysRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListZoneTransferKeys")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListZoneTransferKeysResponseObject); ok {
+		if err := validResponse.VisitListZoneTransferKeysResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DetachZoneTransferKey operation middleware
+func (sh *strictHandler) DetachZoneTransferKey(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, zoneId TransferZoneID, tsigKeyId TSIGKeyID) {
+	var request DetachZoneTransferKeyRequestObject
+
+	request.ServerId = serverId
+	request.ZoneId = zoneId
+	request.TsigKeyId = tsigKeyId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DetachZoneTransferKey(ctx, request.(DetachZoneTransferKeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DetachZoneTransferKey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DetachZoneTransferKeyResponseObject); ok {
+		if err := validResponse.VisitDetachZoneTransferKeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AttachZoneTransferKey operation middleware
+func (sh *strictHandler) AttachZoneTransferKey(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, zoneId TransferZoneID, tsigKeyId TSIGKeyID) {
+	var request AttachZoneTransferKeyRequestObject
+
+	request.ServerId = serverId
+	request.ZoneId = zoneId
+	request.TsigKeyId = tsigKeyId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AttachZoneTransferKey(ctx, request.(AttachZoneTransferKeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AttachZoneTransferKey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AttachZoneTransferKeyResponseObject); ok {
+		if err := validResponse.VisitAttachZoneTransferKeyResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -27833,196 +31207,224 @@ func (sh *strictHandler) RectifyZone(w http.ResponseWriter, r *http.Request, ser
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"7H3rctw2svCroOZs1Ym35iJfsnXW+2NLkZREx7asT6PsZhP7U2FIzAyOSJAhQEljl6r8GN+pSl7OT/IV",
-	"ugFeQQ45mpHkbP4kY5HEpdHd6Ht/HHhRGEeCCSUHLz8Oloz6LIGfryOPKh4J/dtn0kt4jP8cHFARCe7R",
-	"gMRULUk0J2rJiJcwqphPEiajNPHYeDAcSG/JQqpHUKuYDV4OpEq4WAxub2+Hg5gmNGTKTHeQJjJK9C+u",
-	"5/glZclqMBwIGurvPHxaHDGkN6+ZWKjl4OXTvWcvhrUphoNDFrAFbOL4MBtZrzkf2M9eueD+YDhI2C8p",
-	"T5g/eKmSlBXn+1PC5oOXg/+Y5BCb4FM5OTN7Pj6Eeb9LojRunHKhn25xtu+p8AN2mrA5v6kf1muuWEID",
-	"4lHJRpIJyRW/YmQJH5EYvhoSLvQ5ME8f4DVXS0LFirAb6in75pwHiiX6UF3ngy9d4HBNx/SX58NByEV2",
-	"ahoFlGKJHu///kxHH/ZGf31v/j++GL3/858GrlM99plQXK0aAczNC1uE8WsectWEnAE8LI7sszlNA6Ux",
-	"c2+oQcDDNBy8/Br+xQX+62m2OQ39BUtgpvPokjWjq9JPt7ivnyLBvuHC52LROOeHSLCLGb60xaklS65Y",
-	"oges4ez5khHuW8aCLxIVkYSphLMrZpGwvM58wLYV1vHpirNr9xr0wHYV+i29hjT2qWpYAYzUb3IA7noY",
-	"6NfWQ8AO1mcJt/plGUdCMuDDh1TIoyRBVuxFQjEBiE/jOOB4I0z+R+K10O3ccTSYqbzFw/2TKUnY/yDb",
-	"iRLiRWngExEpoocJmGKweb0ZJtV4oFk6FfIHQVO1jBL+gfm7X6U+CFiplzBgLDQgXJKQS8nFQi87Famk",
-	"s4DBAu8JdoAeIk6VxgoNpChmCcxArqkEGF7RgPtIajianmw/9bk6urIL832uv6HBaaIHUFwjwZwGkg0H",
-	"ceFPHwfUs8JABYOG+lFkCbltMydpEGg4FRmB3peiPJDNy0EMNrNGM40u+rv185XniTwvTRLmX1DY+jxK",
-	"Qv1roMl5pHjI6pcN0hGTymzO8VgCm3c8UjRZMNUDKtPqpziki2nk1P3zAMi9uLfSoguHM7RHWJ6guNJs",
-	"Q/mpvHdAPsehU7pgPfGIKxaWf7QBp4Cut9lKaJLQlf63YDfqwssExz5QrkIRFlMe0b11FcUJD2myWrvv",
-	"MsHuC0Lzj7NLbUkV8aggcRJdcanJV7Br4kch5UJqaatKhV6UIu1WhscHeGXNowR4Qn1CF47zuD7c8Smh",
-	"vp8wKe0N1G0sPb15Whvz8GRaulG7jKgPnatA/2m/5fX8gL5JomvJkimTGphvmKI+VbQnjrKbmCdM9uAU",
-	"FXQqDPC+ZZF8IY5Fz7WBBFgH7tENl0rfR/unxwTe+RsRTKNYwlSaCLxgE03V+jcXJA6oljtv1Li2neHg",
-	"OuGKvRXBCtlvdX+4CNfWDqi3ZN8GqVyeZbyxB5Wcw3WvP9RYQomnhxvN9Xg1WmiihBAIIZoTJrSwJAl8",
-	"zvx8myINZ1rcLjLwyiAkZFLSBSN0FulLNl9XwC8ZeTf4FgfFFb4btKJuDSguwEVh2OVWrq7Tw+/MOqkg",
-	"Z2dTpnpwjhNDklQQ8w5yJer7zEfN3izNQe8FIad+kNRTqdY8mz8PI5/PeXYnV4bgIZOKhrFlGAGVinhL",
-	"KhbMSj21sYuqVAb+6ktFqIs5X0yZ0rTTkxJR6K6uWjIQyd6Vh3YhiP1Du+bBJZE4BvmKjRdj8vnT/7tm",
-	"M+SAozhK1OdP//vENfoVDdKG4eGRHt8ODXtpReESoFyQTFaxZgt978VD+NeMSULJ4cl0enRAPBhqkdB4",
-	"yT2ih3QJo1eOvf1zydSSJZrVaQlYY8glW2lxnWvsBstHKgs7nUVRwKgAKTZYRAlXy3C9Lpi9av9wyVZD",
-	"IpegvswYoSQULIwE91znMuNoa6vPIfkHVhjSgdXDgec7PtbChRaK9MeHWqfyosSXRg7gEteHFhzmk9mK",
-	"HBxOSZzOrFZi8UCLQJlc1oCuufjlC2nO26ExnUxfHf3LrKS0EBdINtxTr9U2KtlCsURopQ60uzlnyZAk",
-	"jPok0vef6wwu2cqSLhNpqG/ES3k5GA4+wH89eVm4G/MVxQm/ooo1wsw8R5QV5Hh6QIzs4RpMnx5ca12o",
-	"oHwcXJLscz2TtTA46cLNpHI2Z+l+3R2Y8QcX89Dai1AHmYa9iVB00U8jdIk0egiXVJMbknsuDG+ri0su",
-	"/LLSY/Hm7Oj09f7B0WA4ODx6fXSufxz9eH50cjgYDk7Pfjg5cmKSMNpMRTnOcN3Y4nupuouECsXYRV+9",
-	"2n6n91jcmbXCDoZo8XZupO9kiMCguZbh2RtECbuKLjMQdVEdM3lkANbLgGnNursqOzVfgNzDxTF+87S+",
-	"sqq9dXOcBpW+br4tnVjp4Iv7qgB7WMblEo6VoNlOPwfw1eOgouZTGA5SwX9JmXkMKtAwd9xsZOcqeiU2",
-	"GqAR98s+lTtv84tA7TpW58tux8Cd26wKl8WjsFllFukeUvmZNRpcL5koemGYABWRJVIrjEwPPSSMg7zB",
-	"BfECrpVRtExHSSZcBXUZntllVTXaZRpSARKY3jzOYdVx18UFLzgEyLcxbjYXI8M0UDy2Y8p8M8wnfqrH",
-	"I3ESeQws+z2Ey6r1B3b2Ppd98AQcRwOO4r7McIO73ecyDujqwqqs/ezRTOh/Fy3gBfEQPb/rBkUf9SY3",
-	"Pvrb/M1tccAczCorkMi3VrnOCpO+bzq2jW6yux1EP1hX4GA+btzPzvkiIvujYIlmw8pbrt1xyEXxr0/X",
-	"nSjO9XNuStWC6OB9OxndOtb4fXbYfUMovvr7y0IUxce94V+e3tpnT/7+JxeDsDEVf/CiNl5UVXFSCU4I",
-	"fTVyjzllTHTLImLXF7wd5mbk+PU8LltMP3ZnkePRc7wNTqgCzzIo24Cxc3aZkeSj4Jj5th8N02wnLhdL",
-	"fUPjqaKKS8U9raRsxeCvB2qwnzcZz6bWeFZdkNtN0GDIP6Eh89GUX7LbtmpqPIw1LhSB4BJnreRag5gL",
-	"ql2drFUVI06Y1KvD6KbQDlMFu6Vpt9tK6yaFT+vab2F1FU0D1AKMdgwCA8jcvmw/JHr+cT9tIANfbWE5",
-	"2E6Yuo6Sy744mH9VgQc+IDJmHp9buz4XqE6NMnVKXzJkRiWzDv4JBm2SAGUKF/51DpBrtQDbDTfDQm4G",
-	"jO481S6h7cyytbjWWTfMFO/tNIX7uCiS7Y3+Skfz9x//63aU/X5xO3qR/eP57ejn//ornb0v/cX+fvrs",
-	"NpfXXPyxwt5beWndkNkudLjGAO9yb6c+lyTJyZ0SCz9yhg4JzRC/0kRovTxAlWB20BgGaEaFT/S6ntR9",
-	"22gfdPPaNz9Mz8EnB+5sMGeAuKOVfT0BusvJm1Qq/ZqxJJIoIWhKHJN/6rXgP4bAKZiNtTg7kyTUF6J1",
-	"oWaLJNc8CPR4PguYYv6QcOEFqa9f1EMYv7U0o5tZX+L6LBC4JAZmd5gXnuhRBbvORl7wKwbMIYc3fmbE",
-	"wjE5nhMRZY9pwkjA5nodEBdu1mF3UZ2VUEmuWRCMyT/1zNlrjRvK3rCRSxvvMBsp22JtkXaP7ngGfNkV",
-	"Ry8hqMQEE+QYw8JYrfDgcjwk6LbXt7xFo31hXg30SBhMAn5p2Ihm1tG8ghuF8Ag9YJQZtIRPTIi5zCIh",
-	"0IWWBZbxkI27SgU2QMIlaTplnhMbZWYcinqrNjrh1+vr63EcXbPEF3LsReH486ffnriDKwG7HDdzgROA",
-	"e5JLS6f/LBEwsg85xFe4xDARc1JFhP8qYXFAPUv0UeCTSDD5ZIfHmE2tT8ue6ZPOZ4Jbcx2JUoE7uO78",
-	"/LW9jBMLGC6IZF4kfDkmwApP3gI7RHZkOaJzx58//Yqb/vzpt7HTD94Qv6KHsbErBkEy5Nj//Om3of5x",
-	"en5mf7750Y0hFVWlKGMjFHIUKhhb8YZyXN7w4AB2upH/qery38zpVOQw2yLONQ6gRjo7M9AlsxU51RSr",
-	"sUiTtdnakOCGkMfCnv5GopArE6+PhDDP78odIfe6deaLytcCS45ZYh6oSGN98TXcmt4GbEyvPUvN2WvD",
-	"9lZot+JsAY/eOxFUMoWxoRtYFzJ/Sj8LSz+jBBLXLeQ0WTff3l79GAMq1UXC5gmTy82d7HcwcwwHUhlj",
-	"VRaQIHx2g+Ks1oZW8H9YIf5RKhp0MBG5LCZ2NtfGhwV/UO3EkQ76x8ienR0JlawIDlUWriUXi8BeAQ5h",
-	"uS1k0zyssO8GM25mmVkTfpRfA1wS+529yoVkali4s/Q7+rNsfFdM0gZxo2Z0JMGxO2C0eMwWTMWbpQKM",
-	"4jk+hD5YOI0zE9i9LyVfiLB/eo91pWs8TkuxFSbWUkNHAXCct9qXE+fE5nOWhY/WUetBwqAwsqRm6/w5",
-	"W1hBA8d3uxnGHey+57ayqJVWQ+wfYVlrwFhI86yBBJ6VLeHN7p7KaVRRp4IewypdF9F/WMgXzdcwfDxR",
-	"Y3WmtnOni4OPPgr3yxkXi3t2XUj+wfGJXgjEqfdQCDN3R20Xj87fUYez4zCmjCZe5/wmrvcQcmEdVSGN",
-	"Y2OqtdkrjawpnyfPYTEiWYdvMnkFYrs7fPCTfu82w53VCaaV484xXfR2OIgEezsfvPx5HV+tjdv9g0w/",
-	"7P5JpiYXBLbSQa05yK75V43CtDMX0vmgCE8cQ2ocyHOZGkLtzQvtuUTO66X53nHeSbduELbkUTkOb3uA",
-	"LKoaddmjL5gzlaYByvi8AchonWhmfDuEfrP2USO1ze6GrgA0mSIN4NNP3cDrveOfSikp7v32EfQKzMBx",
-	"qWeCYD/oVeV9KJqj5aMgmjll/ex2K9iRnnWMS8Fv3zthEsz/yFL5I0vl30odeuT6S5kmd667VFjAo9Bb",
-	"plktiH6ywJwvLtIkcBsp90+PCRN+HHGh8ngddHx+/vS/kuAAKdbDcRovKQsjceFWVz5/+jVhuKfPn37L",
-	"XNKZ4+HMPAQPw+dPv5piRFpruGLFL/aLD8i0uQBHxxJY4CwLIo8Gy0iqz59+6x1x9vnTr1MDJufHG4Hc",
-	"qcKxRDprB0L2OT6s1PeS0Vxd04Q1iQ7yDggB37cGJ00bK4q4VMidK98NKjB8g89aN+NYsmtnjyEWMhMc",
-	"NzcMdIXKOnicT4+/e9W7gME+0d9B0nZWzWcGZQbA66i5gxYxPKoYOXl7fvztv4Zk/8dvz9Cpengy/eH0",
-	"cP/8iPySsoQzV82f9sIEtWIEdjl9WM3xYaVYACzfpIbrAfX2fjh7nZHZ2HjR8hoxjtkaM92/oZL95QXk",
-	"X/nMJ5J5CVM4cSEOIzDRQZdsJcfkzf6/KnEap2+n5xDREZElvWJFZrJggiXU1I/Taw+pYgmnQVPRovXx",
-	"jQ0QXWPyMjgF+LwGXgVUtZjoQlJb/2fHaRrlGki9Jc+N/Qx9PwzojAXdEwTuKlA3u8cQYH4uFnZwJfuD",
-	"YaVaKW4nm6h0DqXVl0TR902IslHKxh2PvteJVCCC3zZuZ+cyNFLXoxCdYSlT4Ix/kPtDkXsG/oIP36dC",
-	"Xlw9vfh5f/QTZtVdjN5/fPHc7Zlv5Bj3xx2yfbjQ7B8muL8HfqE03VqwBzI6oBjgZokT/yglE5jVDgc3",
-	"o0U0MsVurT4Gr5qN9E0guLLfNO8E6v7ecSfOXIJOlto1gfRQU7KgY2r1VI/bo/ybEaskU2NyrKQpDcYl",
-	"8dkcSgXOVgR0ThJHAfecMhCN+UXCPMXnq07ViAA7bDg2fsiZTyJBIOEGTS6SXHGKevTpsTMKyKOKBtGi",
-	"IZIJH6JICxNySSgJWTjTi5k7zQJCSuZ1i2iyQ5qaZZIvNLC+4mLOkoT5ZJ5EIUS744MZA0k1SRn58e2Z",
-	"CYP3sPCeIgGjUhE9omfLJJnEJKxZln/9xAkJ5nNN6xJFXCc8pm/3CT4nVOvGGBwPlcxJVgB6TA5o4KUB",
-	"FPJPpQ2Xnr7dHx0dHp9nOVFDG34+khEd6dmLMenZH0dm84XqYnXXiUsleRvTX1KDJ9wnX+ERPRkSKi08",
-	"VyXDiKm9pk9nZkp6xQmkIpgXCyWYx+S7lKL1z8aFSjrHeHaNHT5kaXCh9R3pzBJwZ6RpwoNksSGcZDQn",
-	"nz/9emKtQhjpTKUC4wv8axrQ/NFpEvmplz88iIRMQ2upsXcHDjcYDnCkwXAAgwyGA/v9AIoawqdOWzYE",
-	"KHpL5l26PVkhDHyhJF9cXDJ978h11imrcErUGjUccZRCUWobxm+cR+wG64IcRh4MD6adwVKpWL6cTPzI",
-	"K2UQTEpcbqLXNl6qMPiPrGouF4tRlKpZlAp/RG/myYh6HpOyFOG6tkQcrrol+SMvi8tyKyPmu1C750yP",
-	"Buz9qnDOmL8CtyfUlnvSq35dSyZGsUh8FmnPbmgYByzLwMDwf1CUKVEJ5YFGcz9S7XV8ZcuVAZVebM2X",
-	"WeRzJm0dFRA/eCTQylHMPIDPSuQ7JmiwyjI3cB1QejhfCP4sJlLpEYobGZOTSBErQsFBSA16BPm4H7Qj",
-	"vJS68lR8HxmMRCjPNI+F3UYpmCWd7E9I5j0XNEmi6+53Z6rx72R6dPCcmE9dtwIMDV1W3MuHAU73z/bf",
-	"tMT5ZldY99Vhmpdh/s6VJYlkriQrCC+XJWZBvtLnCCc4+WgcPre5tVfTUR7+b5Dvu6NzLUzoBY3H4wlS",
-	"HCCX/e5J50wFG/BeRZCueIGlhl0nD7h5V0aLCH6vfBbPdVTE+BG1bNfUnu/JeGVEL7TA0AjOsvhBeMmC",
-	"W1C2zDgXNObtY432T4/Xj7fOmaKv/D6uFLejolx6sx47Uue+XiQU5YJQ8s3xyeFIqlVgaG/OA2ZyuoAD",
-	"iwWhDRMUlJSmSItCe5j7qAxjMugustSNCvT8Ky4jkFe9SHg84KZ4rX59mKe0GdI33l+CrQygoNi4IEqJ",
-	"6ELr9GGsL8CY4SaHgznlGEibiksRXYsBpGxBMxIoE6Uv/STUO5tJmx9QC1JA67NxgLU1/NkstuCKJasL",
-	"7OYgW8Bk3vgbCVNlLqaEgeiXZ4tq0MEVncZSJYyGJILa0vh+6c60gMMXWA4MCwpIEUhWF5iZC//UZ+AE",
-	"UT3QAZILdmCXbUtbsJsufmgZovODrcVxDwqTNwViF9CoYPKpRCBkYHvfTr8bWYIL2+2T9WY/W7OknVtz",
-	"i+zrUdh09YLe5vS1YY5O7843SLD9mHH2UQ3lXWUh4CVjl2qoxlOEVykwp7i8ykiOZTSBtVthojJAczG0",
-	"uyxoEojrKZAt0VKV3Ztp6ztBi3OacLWa6jlxlfunx6/Y6nvozOiqlwnNqSK0mGTdP8bkvBizknF3Uw4f",
-	"W4NoHTlW1liFepzMWvxhL8i8u9iPWmYaldySNOb637W+K40WnRm+RiS+N8wuIlg0XETW4k3gppJguVll",
-	"i/Ki6JKzfFEXF99HUo3AJm8GrS9PA5aLedRQql7DL6SCLhh00tAwhIUoSWIuBPNzOJZDer4ePx0/h15l",
-	"VPEZD/SqZZrMKXa/DLjHhGR5uMTgzfH5oCB2wcyQWu0e//vz81Nj/cwCagZPx3vjPVP9SoCcO3g+fjre",
-	"w0TDJaDMhMZcS/fwjwV6MDId4dgfvBx8x9T+6fFh5KVZWkGhCdyzvb1eLcx6NO5ytzLzonAG1uY6SPQi",
-	"Euph+7cXe0+bqDTbwKTWIy5vNyghbwG1oAnkCsg0xG5OpuYtiuTZet7GTGiE8A2kxuCF0OhmLEwjL6BS",
-	"amQrBHr4UG8J5p3odyc09bkasSub+e88k9dcqrzhlRyUW6Q25Fvkr0ywSWVT0kThRdNrVb/p6mdZaBm2",
-	"SWfHxkGNINPcDdH9Zblb2aafV7ZT6x67Rr5xj521S2te1fs7kla37mggSjloa18QHmrxfxYwEtMFNn2h",
-	"gitNGATQkiBajlEFM41Lu9CYbU44HCi60Bg6QLrQg+rbzU0ntmjfCNpruElkwm7iKFEFSqmwjIRqYgar",
-	"zhUjSy6VVni4IGABZj7sVUIfj5wstTI4Y/MoYYRRbwnvQEEX8BckKVyFKqFCzlmCTWOs6vc3IiLiJZGU",
-	"I4CiFDSWy0ihrSsKucSCQmWCPoJdtJL0Q9LfdmigiTy3Ovp9UW/PgfsR981I+HUCz8TxGRc0cfhXHVQd",
-	"BBpPgQT8vE4W0g6hkpwc/vf07cmYnGtk1jhI5pQHacJIyKgoIjZBStO4W+j9fYAbGB1yGUeSW12lpYvs",
-	"5ryjH5fI+3W336OHhfce6h519CjYGjmX0xe2yiWunNdsrsrt8karpEu4cD+7xgqosLW7q4heXW+w4SCO",
-	"pAMN0eJSyMjIOrN+E/mrHYDMmHhuy/qm6epRObKnO5jfdVzHmfSRg7ZYga/AdF5HXmYVcU1oXp1k792F",
-	"69z51F0cafIx/8cF929RcAFjaA07ziBYq4IdpSN64ajylsPQBHuRKCE0gHpG9k8PTAxN6mbbVvceEhtN",
-	"q+OH5iG9rqh8m5qbv8+QEXIY22/G7/CVvjNiTOUp1Arucjdu6xLNK5u0XEkN32ZVULrhThaTvMsbLu+1",
-	"0Xq54UFuDScNXmznSsNGHru5zYqtVe75IjP9SeqnAg8e3aXV80grLGLy0XYzu22zEeZHvUtyaAb6tnlz",
-	"fzroxSRh0cCRwRiLDokyUH+AXhs7JyF0h3SioHs4TNy0j1ztoQ6zmQImGBXc4d58Y158dLfnLq+sUsuT",
-	"dpWMJ8xTeMwm1PoLpN31iDL5WMjLWCPmh9EVK+BOJznfoNmSxwRjK744IK7HXItVll2mDrrb9/07gM54",
-	"kR+c3xhcMU7nRgZznL/2pQjnppZGzkZ69F3avrhfaG/1+9AVujPeHMW2hu0FrN2O2nCcl9rZhdhT6VJ2",
-	"z8pD3q3LYXXIIhoemQqxwRE7mFr9MmzSJkoYsGOaaT2IbasVm9FKLxZfvS7btIt7orQH0THazteqGRYf",
-	"H/J81xLKhGY1ZjvJBav9wvs7d2nt8lprqOvbesEpSIRAQPynJAXY3eWQd0+p69Ggq0fTDnuvns1dooGj",
-	"PFofFNiS++8xoEAHq70dcUPr/SYCfy+d4xGYzCv4cXcL+mNADYiL7YYa5/jqF80T8iov7UcN0cI2fWtr",
-	"17wB9n2JcB10JaxHsxsxrlgg6J61pWJtG1dEMByv0Zb+ZjKFoUQY1L9QaSIgzStYkSVL2KPRp3riT1fq",
-	"n3yE/3eLKKhjzjqLGUL7HuIJ7pG81nMz2HWZCWPmVpPyeoCZCg+tw5plbF/HkSyYjwoGuw2i3EM28RIG",
-	"C8PU6DWwPMhf3iE065M1mgbmHGrD2Koz5p6ZUe8S6w1wSfINDqFES5Qqy5xsjcHtyxzroN5Vh6jg8L+Z",
-	"KmFJJ2uBs5MQwu3QUQeVoHKYjzWu58E0A3vcLqfkkseP7cQ7SPqVE//dC/wHpeTArYv7m59bu/DuOqY/",
-	"ZPgvRIbfJjH3EtwbsebRyO93opdeLMohnJv8zclH/AHqUaUq0CTP53ayUMxRhi67TZlYMVXL3CecTTWo",
-	"ElZDztCzr79u9nSXx85LPnQaGbOROjrRTf2Iuw8EqUVOB79tcxOj4NDdwd+WJ/b8Wedh8sa7roFe7P31",
-	"L8N7TcWs9m523WY25QoxEJPuKYnTWcDlkvmYHK8VjbzwB9Dus71n97nOY8G1ekNsv2TMhCRxEi0SJuU9",
-	"azfd6X5i2i5DuV7n9XyGL/yeOEAdp+8VV84Y9YmBOzECjr7uRQS1aG3hIUiTZck8SsK73UcbIVChJIX7",
-	"Aj6Ev1dKWHS5er8pl7MgXsBowvxikUIqSCpSaGBHsHhFRdSZMjU6wKoWu0qxtEVFBi9/LlU8ONDLRbNG",
-	"pTBHZtoAGQKYgJKF6iKDmmiAQGuWCkQkVmGUynXCs+MUti8220n4QhyL+xacyzt8Y7Qat8MDTo6RZSQV",
-	"WEWzc0JUItdQy1c9HpTSINW3BVYvFoTdmCYe28GdjKo18xyZ3Np2pblQBOrhUoGz6l11SapDobLWBOOa",
-	"sHefYk+1mler1w4KFNoz25pWUsaE7YQqFguH7YYD1Suz3TMXKtVGq5/aT4Wzslo8MX3NvEjYsk22Pjm+",
-	"+GiU+M1wws1cjJyZ5/G3hjhWMWf3dLf29LYd7LgxwfXivIUdlg0Baw5nYopSjkxRSujdcZeJGzkFzlN4",
-	"fT8vg/kwxw4L8FhWH5X55HrJA1Yqh5qwkHIoBQrXzQOjRedjtVVHd3aeWJeR3SMBFytBtli/XZVZc9cj",
-	"FHBNGDDi3GTwBRyoKQ67s/M8g/H/uMlP2DVKXgGfM8VDhjWyMgziYskSDtXTi97Qf4ubfAIFi0e5XWBX",
-	"qKiSVeHlQ1PoupON4a1gRLBrrNVmTglYgKleTbLy1I+A8hkM2CQf2ZqOOG1l850XXlBCM7XznzwICA2u",
-	"6UrmvR+1+mlm6ryBgF+xD20C3mt+xQSTsuFyqJe2jJNITwp9QeGGgbKecFZf7z1f+42IVPmzuvLdobIl",
-	"1ACzowZmCy21LMsaN7iTWqFyxqjPe4GFC6moFlbAHUj9VTtEiq8L6PKBn2wOjWvTvaJkPEQzRULnc+7Z",
-	"Tq5YgLgzsAptUxptElPzzh0FjI5twaGzcb1HmatYZNb2zO6iD0dxESZ0zqFBkA2Ysxr7lz78xeEN6ADo",
-	"wU5DjxC8TnDKDPZbAGKh3faGEOyrg+XeD9S/XL4YmqooTnhIk7b85u+Y2i+9uNOqqHYiJ5a/fTW+84F8",
-	"x/R52HZFtLIzezy0sJD7OKJc/HC0DQyZWka+JNT3CTUCRbY824ipVsEUJdoiRHcjRK85s+JSmVDJCjpr",
-	"+3XfWYOcXVGs0Jx1ZyzY16AURTje8fA70djkI49vJx/zxli3611b1QNcK3O+GkKl+GuKeVbbgBauBJvx",
-	"VY/z4YhmWGsmn7V4K5P2ylagLztxedzqv3UY8isV/U6mpS7jayfMz73XxI3826Pekk3mQWoc53fhPq4S",
-	"Hgd6/G/18N+sTtBVUZmjLuz5UUi5QLioiMDiMFwCzM96RAucikcEv+wHmV2GnmebP8Naww7eBo+JTAHD",
-	"52lwZ0LDASnCaYTscrYixk+0ZekLza2L1mB/fOM+ZF2caortRruIvLaxI+4Cm9/eXejFTgIS5N7SkiQ0",
-	"/aJEcrEIWF2gM8B8SHkOlzD5iP+/MK1bwct421iP/eTtOTl+c/r66M3RyfnRYU2MyLDAHs0uaa6MA/d+",
-	"5kTGzONafyyt5NGc/NDFcYtXkDlyzXkTphLOrpj7KnKgyHbuJMHUdZRctuvQJ/alHeJSNscabTlb8NbU",
-	"5YQtuFQsYX42OLRFgY7lBFr/1XAoW8VD8g+7CCOmYnxowESr19TA+R6O0h2hIOzDrTABoCLoG0+ljDwO",
-	"hiUVwZ8X/IqJbL6HOTsnB5hRyYqSr15svswdSL560gBiGyvTERNT7Jw1w6e+Mp5TOJ2WUW8zvbZHwzGN",
-	"FG77ZpEBA+qoiKSS5U1CCyhTb+NZb7G0Ti12KH32Bnu294KcRMT0gCCRsMLp3e0m0N33PqijiTtJRhNv",
-	"OYKAuyZhZgrvwHqwOayQ3C/0UoO2u/DOhWJJCGwZE1oIVSSMpCIhvbnA7iJyTMD8YpqTYrNXaEzjRYmP",
-	"PN2LQqxkAz3b/ky8JU2op1hiLdDQ7ZeL8qxa1Ljmge/RxC98ogfUS/97wzDl70pCSfZB3Q6EMDnUYOug",
-	"vyFq6kPFFZvm1y6F7Ze7MZE39IaHaWjaLGsC0voOZ9JIL2kiGiYO6U2XqbNOrQ4Gtoqx6KlGktJehyQS",
-	"8Ojzp19pENiW/h+wWzD8xvO3/zIYgK2EnaUNgbTX98DabZKt3h8qstIdDG5F4P+evj0x0hEEgib2ozvz",
-	"j1bSLKm3+s3dZil1EYekoopLxUut+Mpg+z/6qHP2As2oBA1I/unYpVBNFXUlMdRatGu2oSyDtddMQUvJ",
-	"phliNh7cNqAUFTP1xu/E8ZyIKH8dT1YtqcJRIdJXDmEae4pkCezmxbNnBCNggT1ZvywJmZR0wcbvmog0",
-	"m2zQiyt8/vSrJufPn34jXxl8e0KiRFMaXMtAdtb/pyLLnGHpZxjszkKpX+HeErinbbitllEqqfBBRAqi",
-	"hd2C1MPrxXPmG/OVHBOr+gFIoWP4b3Z+EtIVCeklK8OLkiBSRIY0CJANu6BilpuYiOYcMBltlTovbq9z",
-	"T2aD8bkGd8gFlFuFPJU4Nk3C39B4ao/tWLGwiZ3U3hsONOw7fVt/cTjo9GH5pdtMPkPTZJnP3g4HkWBv",
-	"542soGnQ9rdr+173QX2zt64muF1NXdlQBNvV3g4HL549axIHIYSQaXVTRGKURfPnXABoX5P5jEEWqkkB",
-	"GoP8CIGGVXK/8y2ADLPMHjO+D1zxIRVgJfnikq3ajRfn0+PvXumX7sMqaibrgyTmE4LoJbfjMA0CO660",
-	"PfoRbkPCbjwWK/SAeCqlAblkRa+QAepjdKOaLaHwni/eCt02Gskns1Vhy/q+mEGgzxX384fYg7nBDWvP",
-	"cUelBCyWuDv0Wozo53jd9coKrtwXe3/d2owWhZ39VBULreyj9XLN/2zGPcpA23EsA8TvSAbreNTko/m1",
-	"rkQBOm+LCPjALmSLjngQ2SbuxDKarJON2967DxTfXrxKJvI3ceE8a/UxMGKnxZD71kqmN3Gp+e50GaWB",
-	"aYMKT94NuP9uQOacBWA2KeKLkZectsUSGm1iXGzmmlQVkNReDd6SigVadsI0UDwOGLmmK/nynSB/Jgf6",
-	"qT0LLZ4OkeFcc3APhNEVUsJlnQoInYMpyIekrPpo+8EiSrhahvVHr9jqnXgn3qImqDWTgF1RoRCakizp",
-	"Ffjki3eXAbG5lMgs8leo0lWif1P1YDfYPvkqjqTks2AF1qk4Bj3tWjypYIbl7BhzbXyD91nfvJ0TZKvl",
-	"0qLP+Hdx+W37hgM/WasI/g94426C4s6wABe3xusIRnSIB9qe37HNv4gw3crJTD7q/92uPaDBjmG8DsSQ",
-	"OLNFEJv0WQWNusEOhy6PK9zrZpC+2x275mVYWXNqy77vn0fZSe3cgYY3teumhZNC5cQaOy1Qv1x/2b6v",
-	"Vc18bwVsGWJWNlorCZ8TwZjP/J2S6+RjJzXh2yQK3cT7MFDEHmyy4GEEgGYBhV8GCQ7bsN7Ig9mWzGZc",
-	"bnt/OzE64MdcW3jjDg4KPUHRJQFbdXkk4EEXZwRHW2QYqxVy+PE7AUYdLY+z8WKcOUlVRLwl8y41XRny",
-	"wxGtrOtTRSFiwmZRLumVcXkuUiblhAkvMh4F/fl/StBckuaRm50g+qX78398/vSrL6Rknv6aCl//gUHm",
-	"4YWE6sb670YZMMCAagPGUtju9ADdJfN6wD6Ny2NOpWr2eOCKHsbXsS71tm9mFZLF1gQ2GK5BYEMavTcf",
-	"6PqaKuu4wR0RF+vA6a8zldSQfgFFm3DMFI/sjWO7yShvMsMCx5AqST1gmdAGDJjQ4L5Tzt1q9gdDEXdC",
-	"bkQYaQzs6E4dGsYvCyzH1JeFogedsb6j3FOpMbhe6jH4/SgkHlyRzC/OIfAKqhT1lszPSilj7BIg/uYQ",
-	"HLaLAL8zmq9dtlAijESpilMgSVvdMwvcoyFrnX99Ba+1c0Lggp4XjaP64l3FbEwOqEAJKhdsFghIDMvJ",
-	"pm9f4Nqwo61JID6HSom+hWLlTNdERFzYz9s7wO66IJqbM/60Dc4I7D+kgi7QZ/jgl/567cWWOW3pWgmN",
-	"JDP+uZsLtdCssnoyUA9FwxMuU8gMKVbqNYZW4JCP00xg7stJGPl8zpmc+Ib/GyoyjbAtNcV0FUTUt6Gi",
-	"PClEoHZYbWdUM/VkmD+6TrgC5G90lACXKqsVBVEnTVghGGvGiNmpT2jCXpJLLvwhCUGFkEPiUUWDaDEk",
-	"1POiVKghkRG90EpM/uuCxnxIaMwvEuYpPl8NCSoZQwCLkMx7Dkg8JvtBQCJgVGZ9NGGEL0SUYFWImpdj",
-	"x5i8C9HwYfD2jcFXMqOSe7gB7PCwY2luQm/mySjLbrpL3mtPBujC/28pDySGWQEINDrbOifTgF6xob46",
-	"pf6l/5zdkYZOMA0rNQXDyQGEkEjy5ofpOTl5e04kEz6h6Jaroev+zTw5M3BwS7B7Lt/+NjJlYE6zrdwg",
-	"x5U0lLx7LPCSVayitcFaB/lr95LEaqfrE7CVfbT1kC0cGcIFMFsA9YlCxFac8CuqWDlQQL+Vwfdx2FFL",
-	"hLguxItQtL1rDfTSxD3B1jHQy0Z4MQ43QynQK0oID+MoMUFfMo3jYGUd7AZXSLauMeFz+9chmWn8hyDp",
-	"YBHBTSPSIBgSavz8QVAJKqMS2qigVRLPe3QpL0fU+vhhtOITyT9kSZ72TF9NX2WZI/bdD42jfLCjRAA4",
-	"O8hP01dNFURynN7NvVigGYeEB+FU1SXcj6WkdWHbKkSS20uKm7wbJfbnoZOP2e9uFpPyiawPKLsznIrk",
-	"bUVkJCwTGoUEW9zGeAssrbEwQvP+9+4LAQtXzdZKHqBlaRaleD1kF0g1wCy/N8ZfyMXRFJKG6TImMC3b",
-	"b0PWfAG7tpLEClL06kE57Cu2wj42OHRWlRa3ZoObsxSnr8dPx89tIPQSGhAmG2rXW+YKX/nsiSmlm/EG",
-	"EEuzUvvNrOLeWC670cJFo8iqRfojeKVFoO+ME7WeEcOdKAOZZR/dvILs//jtmZYrQqrGX4R1q+vpWdt7",
-	"q8qRdQW5D4Ujb0HSXd+w32xd3dA4kA1eyBDP4jJBBq9gRAbTL0TPyAU2Y7PPHDI2fTmam7AUMAbMTecF",
-	"1D+ObBZW7avieznEpGZbMA7oE5Ei0RVLrhOuFLZjcUnsJQzc/nXS1vamglu4EVtsEUNyIY4Cq20/1LWx",
-	"9gzviqN9Gcrko/11oQ+7gwDezGV2AzKTv6HJHBiTyUTG6gOAoNHcFn/Lu73emdSb5O9tMdkd4vlW2GrR",
-	"7NAB4lgiorK4L4TjOgV0u88wP2+HXF4inq0kgDwkl8eAQId/ArWFx8DdDSffupbw+yHeMxYH1GN9CXh8",
-	"XzePiBSfrx6z++QNeBJIlBQcKehdAIMmOh80vaxxqkA+FFZhm9vBCJ+ThCEM9Hz9nS8n8O19ul2muBxN",
-	"Xidvz4+//RfYtYMAISF373Ix3taHxhnQ+f2IIZYoeql1Tg0K9Bhjltzp8ejs6ACglJEWQWyLRMFxhQZ7",
-	"/AUhyH4Ew0Ku3OHJdHp0UD/7MwTEl6Oiw3Lze+eOftpy34aPg/3T41ds9T30kRm8/Pm9PmTX3yrtQfVf",
-	"3U0faMwnV0+1Xv7/AwAA//8=",
+	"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",
+	"AAD//w==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

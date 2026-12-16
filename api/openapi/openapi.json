@@ -62,12 +62,42 @@
           "type": "integer"
         }
       },
+      "TSIGKeyID": {
+        "description": "PowerDNS key ID as listed (for example my=5Fkey.), or the key name (my_key or my_key.). Escapes may use either hex case; names match case-insensitively. The limit covers the longest listed ID, a 255-octet name whose 250 label octets are each written as \\DDD and escaped (=5CDDD), with every = percent-encoded (%3D5CDDD).",
+        "in": "path",
+        "name": "tsig_key_id",
+        "required": true,
+        "schema": {
+          "maxLength": 2004,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "TSIGServerID": {
+        "in": "path",
+        "name": "server_id",
+        "required": true,
+        "schema": {
+          "maxLength": 255,
+          "type": "string"
+        }
+      },
       "TokenID": {
         "in": "path",
         "name": "token_id",
         "required": true,
         "schema": {
           "$ref": "#/components/schemas/ResourceID"
+        }
+      },
+      "TransferZoneID": {
+        "in": "path",
+        "name": "zone_id",
+        "required": true,
+        "schema": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
         }
       },
       "ZoneBindingID": {
@@ -593,6 +623,76 @@
             "items": {
               "$ref": "#/components/schemas/Delegation"
             },
+            "type": "array"
+          },
+          "next_cursor": {
+            "$ref": "#/components/schemas/NullableString"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "DescribedTSIGKey": {
+        "additionalProperties": false,
+        "properties": {
+          "algorithm": {
+            "$ref": "#/components/schemas/NullableString"
+          },
+          "description": {
+            "$ref": "#/components/schemas/NullableString"
+          },
+          "description_created_at": {
+            "$ref": "#/components/schemas/NullableTimestamp"
+          },
+          "description_created_by": {
+            "$ref": "#/components/schemas/NullableResourceID"
+          },
+          "description_updated_at": {
+            "$ref": "#/components/schemas/NullableTimestamp"
+          },
+          "description_updated_by": {
+            "$ref": "#/components/schemas/NullableResourceID"
+          },
+          "id": {
+            "description": "PowerDNS key ID of the lowercase key name: octets other than letters, digits, and hyphens inside a label are escaped as =XX with uppercase hex, so my_key has ID my=5Fkey.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "described",
+              "undescribed",
+              "orphaned"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "algorithm",
+          "status",
+          "description",
+          "description_created_by",
+          "description_created_at",
+          "description_updated_by",
+          "description_updated_at"
+        ],
+        "type": "object"
+      },
+      "DescribedTSIGKeyPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DescribedTSIGKey"
+            },
+            "maxItems": 500,
             "type": "array"
           },
           "next_cursor": {
@@ -1545,6 +1645,175 @@
         "title": "TSIGKey",
         "type": "object"
       },
+      "TSIGKeyAlgorithm": {
+        "enum": [
+          "hmac-sha256",
+          "hmac-sha384",
+          "hmac-sha512"
+        ],
+        "type": "string"
+      },
+      "TSIGKeyCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "algorithm": {
+            "$ref": "#/components/schemas/TSIGKeyAlgorithm"
+          },
+          "description": {
+            "$ref": "#/components/schemas/TSIGKeyDescriptionText"
+          },
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "secret": {
+            "description": "Optional Base64 secret. PowerDNS generates one when omitted.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "name",
+          "description"
+        ],
+        "type": "object"
+      },
+      "TSIGKeyCreated": {
+        "additionalProperties": false,
+        "properties": {
+          "algorithm": {
+            "type": "string"
+          },
+          "description": {
+            "$ref": "#/components/schemas/NullableString"
+          },
+          "description_recorded": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "secret": {
+            "description": "Returned only in this response.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "algorithm",
+          "secret",
+          "description",
+          "description_recorded"
+        ],
+        "type": "object"
+      },
+      "TSIGKeyDescriptionText": {
+        "maxLength": 1024,
+        "minLength": 1,
+        "type": "string"
+      },
+      "TSIGKeyDescriptionUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "$ref": "#/components/schemas/TSIGKeyDescriptionText"
+          }
+        },
+        "required": [
+          "description"
+        ],
+        "type": "object"
+      },
+      "TSIGKeyInUse": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "zones": {
+            "items": {
+              "$ref": "#/components/schemas/TSIGZoneReference"
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "error",
+          "zones"
+        ],
+        "type": "object"
+      },
+      "TSIGKeySecret": {
+        "additionalProperties": false,
+        "properties": {
+          "algorithm": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "algorithm",
+          "secret"
+        ],
+        "type": "object"
+      },
+      "TSIGKeyUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "zones": {
+            "items": {
+              "$ref": "#/components/schemas/TSIGZoneReference"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "zones"
+        ],
+        "type": "object"
+      },
+      "TSIGZoneReference": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
       "Token": {
         "additionalProperties": false,
         "properties": {
@@ -1974,6 +2243,66 @@
         },
         "required": [
           "rrsets"
+        ],
+        "type": "object"
+      },
+      "ZoneTransferKey": {
+        "additionalProperties": false,
+        "properties": {
+          "algorithm": {
+            "$ref": "#/components/schemas/NullableString"
+          },
+          "description": {
+            "$ref": "#/components/schemas/NullableString"
+          },
+          "detach_id": {
+            "$ref": "#/components/schemas/NullableString"
+          },
+          "key_id": {
+            "$ref": "#/components/schemas/NullableString"
+          },
+          "name": {
+            "$ref": "#/components/schemas/NullableString"
+          },
+          "status": {
+            "enum": [
+              "resolved",
+              "unresolved"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "description": "The TSIG-ALLOW-AXFR value exactly as stored.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "status",
+          "key_id",
+          "detach_id",
+          "name",
+          "algorithm",
+          "description"
+        ],
+        "type": "object"
+      },
+      "ZoneTransferKeyList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ZoneTransferKey"
+            },
+            "type": "array"
+          },
+          "zone_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone_id",
+          "items"
         ],
         "type": "object"
       },
@@ -3114,6 +3443,246 @@
         }
       ]
     },
+    "/dans/servers/{server_id}/tsig-keys": {
+      "get": {
+        "description": "Lists current PowerDNS TSIG keys merged with DANS key descriptions in key ID order. Orphaned descriptions are included. No secret is returned.",
+        "operationId": "listTSIGKeyDescriptions",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "description": "Literal, case-insensitive key-name prefix.",
+            "in": "query",
+            "name": "name_prefix",
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DescribedTSIGKeyPage"
+                }
+              }
+            },
+            "description": "A page of TSIG keys and orphaned descriptions."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        }
+      ],
+      "post": {
+        "description": "Creates a PowerDNS TSIG key with one audited upstream request and records its description. The secret is returned only in this response.",
+        "operationId": "createDescribedTSIGKey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TSIGKeyCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGKeyCreated"
+                }
+              }
+            },
+            "description": "The key was created. description_recorded is false when the description could not be stored."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      }
+    },
+    "/dans/servers/{server_id}/tsig-keys/{tsig_key_id}": {
+      "delete": {
+        "description": "Scans every zone's TSIG-ALLOW-AXFR first and refuses while any zone references the key or the scan is incomplete.",
+        "operationId": "deleteDescribedTSIGKey",
+        "responses": {
+          "204": {
+            "description": "The key was deleted upstream and its description removed."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGKeyInUse"
+                }
+              }
+            },
+            "description": "Zones still reference the key; no deletion was sent."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      },
+      "get": {
+        "operationId": "getDescribedTSIGKey",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DescribedTSIGKey"
+                }
+              }
+            },
+            "description": "The key or orphaned description, without secret material."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        },
+        {
+          "$ref": "#/components/parameters/TSIGKeyID"
+        }
+      ]
+    },
+    "/dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description": {
+      "delete": {
+        "description": "Removes an orphaned description. A description whose key still exists upstream is refused.",
+        "operationId": "deleteTSIGKeyDescription",
+        "responses": {
+          "204": {
+            "description": "The orphaned description was removed."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        },
+        {
+          "$ref": "#/components/parameters/TSIGKeyID"
+        }
+      ],
+      "put": {
+        "description": "Sets the description of a current upstream key. No upstream mutation is sent.",
+        "operationId": "putTSIGKeyDescription",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TSIGKeyDescriptionUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DescribedTSIGKey"
+                }
+              }
+            },
+            "description": "The described key."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      }
+    },
+    "/dans/servers/{server_id}/tsig-keys/{tsig_key_id}/reveal": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        },
+        {
+          "$ref": "#/components/parameters/TSIGKeyID"
+        }
+      ],
+      "post": {
+        "description": "Records a sanitized audit event, then reads the secret upstream. Returns 503 and reads nothing when the audit event cannot be retained.",
+        "operationId": "revealTSIGKeySecret",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGKeySecret"
+                }
+              }
+            },
+            "description": "The key and its secret."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      }
+    },
+    "/dans/servers/{server_id}/tsig-keys/{tsig_key_id}/usage": {
+      "get": {
+        "description": "Reads every current zone's TSIG-ALLOW-AXFR on demand. Returns 503 rather than an unreferenced result when any read fails.",
+        "operationId": "getTSIGKeyUsage",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGKeyUsage"
+                }
+              }
+            },
+            "description": "Zones whose transfer keys reference the key name."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        },
+        {
+          "$ref": "#/components/parameters/TSIGKeyID"
+        }
+      ]
+    },
     "/dans/servers/{server_id}/zones/{zone_id}/rrsets": {
       "get": {
         "operationId": "browseRRsets",
@@ -3239,6 +3808,88 @@
           }
         },
         "x-dans-access-class": "authenticated-read"
+      }
+    },
+    "/dans/servers/{server_id}/zones/{zone_id}/transfer-keys": {
+      "get": {
+        "operationId": "listZoneTransferKeys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZoneTransferKeyList"
+                }
+              }
+            },
+            "description": "The zone's live TSIG-ALLOW-AXFR values."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        },
+        {
+          "$ref": "#/components/parameters/TransferZoneID"
+        }
+      ]
+    },
+    "/dans/servers/{server_id}/zones/{zone_id}/transfer-keys/{tsig_key_id}": {
+      "delete": {
+        "description": "Re-reads TSIG-ALLOW-AXFR and writes the list without the key in one audited request, preserving every other value. The key need not exist.",
+        "operationId": "detachZoneTransferKey",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZoneTransferKeyList"
+                }
+              }
+            },
+            "description": "The resulting live list. No write is sent when the key was not attached."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        },
+        {
+          "$ref": "#/components/parameters/TransferZoneID"
+        },
+        {
+          "$ref": "#/components/parameters/TSIGKeyID"
+        }
+      ],
+      "put": {
+        "description": "Re-reads TSIG-ALLOW-AXFR and writes the merged list in one audited request. Not atomic with direct PowerDNS metadata writes and never retried.",
+        "operationId": "attachZoneTransferKey",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZoneTransferKeyList"
+                }
+              }
+            },
+            "description": "The resulting live list. No write is sent when the key is already attached."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
       }
     },
     "/dans/session": {

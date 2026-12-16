@@ -151,7 +151,7 @@ func newZonesCommand(options Options) *cobra.Command {
 	}
 	addConfirmationFlag(deleteCommand)
 
-	zones.AddCommand(list, get, create, deleteCommand)
+	zones.AddCommand(list, get, create, deleteCommand, newZoneTransferKeysCommand(options))
 	return zones
 }
 

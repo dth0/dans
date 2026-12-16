@@ -21,9 +21,13 @@ type DNSIntentInput struct {
 	TargetID             string
 	RRsets               []RRsetTuple
 	MatchedDelegationIDs []string
-	RequestDigest        []byte
-	Deadline             time.Time
+	// Details holds bounded, non-secret identifiers such as a transfer key ID.
+	Details       map[string]string
+	RequestDigest []byte
+	Deadline      time.Time
 }
+
+const maxIntentDetails = 8
 
 type DNSIntent struct {
 	EventID     string
@@ -128,6 +132,21 @@ func createDNSIntentWithQueries(ctx context.Context, q *Queries, actor Actor, in
 	if err != nil {
 		return DNSIntent{}, fmt.Errorf("encode RRset audit summary: %w", err)
 	}
+	if len(input.Details) > maxIntentDetails {
+		return DNSIntent{}, ErrInvalid
+	}
+	details := []byte("{}")
+	if len(input.Details) != 0 {
+		for key, value := range input.Details {
+			if key == "" || len(key) > 64 || len(value) > 1024 {
+				return DNSIntent{}, ErrInvalid
+			}
+		}
+		details, err = json.Marshal(input.Details)
+		if err != nil {
+			return DNSIntent{}, fmt.Errorf("encode DNS intent details: %w", err)
+		}
+	}
 	eventID, err := identifier.NewUUID()
 	if err != nil {
 		return DNSIntent{}, fmt.Errorf("generate DNS intent event id: %w", err)
@@ -140,7 +159,7 @@ func createDNSIntentWithQueries(ctx context.Context, q *Queries, actor Actor, in
 		ID: eventID, OperationID: operationID, RequestID: actor.RequestID,
 		ActorIdentityID: actor.IdentityID, ActorTokenID: actor.TokenID,
 		Action: input.Action, TargetKind: input.TargetKind, TargetID: input.TargetID,
-		RRsetSummary: rrsetSummary, MatchedDelegationIDs: matched,
+		RRsetSummary: rrsetSummary, MatchedDelegationIDs: matched, Details: details,
 		RequestDigest: slices.Clone(input.RequestDigest),
 		DeadlineAt:    pgtype.Timestamptz{Time: input.Deadline.UTC(), Valid: true},
 	})
@@ -151,6 +170,12 @@ func createDNSIntentWithQueries(ctx context.Context, q *Queries, actor Actor, in
 }
 
 func (s *Store) RecordDNSOutcome(ctx context.Context, input DNSOutcomeInput) (DNSOutcome, error) {
+	return s.recordDNSOutcome(ctx, input, nil)
+}
+
+// recordDNSOutcome commits the terminal outcome together with any local state
+// change that must not survive without it.
+func (s *Store) recordDNSOutcome(ctx context.Context, input DNSOutcomeInput, also func(*Queries) error) (DNSOutcome, error) {
 	if identifier.ValidateUUID(input.IntentEventID) != nil || identifier.ValidateUUID(input.OperationID) != nil || !validDNSOutcome(input) {
 		return DNSOutcome{}, ErrInvalid
 	}
@@ -188,6 +213,11 @@ func (s *Store) RecordDNSOutcome(ctx context.Context, input DNSOutcomeInput) (DN
 	}
 	if !sameDNSOutcome(outcome, input, responseCode) {
 		return DNSOutcome{}, ErrConflict
+	}
+	if also != nil {
+		if err := also(q); err != nil {
+			return DNSOutcome{}, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return DNSOutcome{}, fmt.Errorf("%w: commit DNS mutation outcome: %v", ErrAuditUnavailable, err)

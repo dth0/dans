@@ -28,7 +28,11 @@ func NewDANSOperations(config GeneratedConfig) (DANSOperations, error) {
 		return nil, errors.New("generated DANS handlers: missing dependency")
 	}
 	terminal := &strictRoot{}
-	zone, err := NewZoneHandler(config.Store, config.Upstream, config.UpstreamID, config.MutationTimeout, config.AuditFailures, terminal)
+	tsig, err := NewTSIGHandler(databaseTSIGStore{config.Store}, config.Upstream, config.UpstreamID, config.MutationTimeout, config.AuditFailures, terminal)
+	if err != nil {
+		return nil, err
+	}
+	zone, err := NewZoneHandler(config.Store, config.Upstream, config.UpstreamID, config.MutationTimeout, config.AuditFailures, tsig)
 	if err != nil {
 		return nil, err
 	}

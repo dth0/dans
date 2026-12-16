@@ -1728,3 +1728,313 @@ actions:
                 type: array
                 items: {$ref: "#/components/schemas/RetainedAssignment"}
               next_cursor: {$ref: "#/components/schemas/NullableString"}
+
+  - target: "$"
+    description: Add operator-only TSIG key descriptions and live zone transfer-key attachments.
+    update:
+      paths:
+        "/dans/servers/{server_id}/tsig-keys":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+          get:
+            operationId: listTSIGKeyDescriptions
+            x-dans-access-class: operator-only
+            description: Lists current PowerDNS TSIG keys merged with DANS key descriptions in key ID order. Orphaned descriptions are included. No secret is returned.
+            parameters:
+              - $ref: "#/components/parameters/Limit"
+              - $ref: "#/components/parameters/Cursor"
+              - name: name_prefix
+                in: query
+                description: Literal, case-insensitive key-name prefix.
+                schema: {type: string, minLength: 1, maxLength: 255}
+            responses:
+              "200":
+                description: A page of TSIG keys and orphaned descriptions.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/DescribedTSIGKeyPage"}
+              default: {$ref: "#/components/responses/DansError"}
+          post:
+            operationId: createDescribedTSIGKey
+            x-dans-access-class: operator-only
+            description: Creates a PowerDNS TSIG key with one audited upstream request and records its description. The secret is returned only in this response.
+            requestBody:
+              required: true
+              content:
+                application/json:
+                  schema: {$ref: "#/components/schemas/TSIGKeyCreate"}
+            responses:
+              "201":
+                description: The key was created. description_recorded is false when the description could not be stored.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGKeyCreated"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/servers/{server_id}/tsig-keys/{tsig_key_id}":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+            - $ref: "#/components/parameters/TSIGKeyID"
+          get:
+            operationId: getDescribedTSIGKey
+            x-dans-access-class: operator-only
+            responses:
+              "200":
+                description: The key or orphaned description, without secret material.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/DescribedTSIGKey"}
+              default: {$ref: "#/components/responses/DansError"}
+          delete:
+            operationId: deleteDescribedTSIGKey
+            x-dans-access-class: operator-only
+            description: Scans every zone's TSIG-ALLOW-AXFR first and refuses while any zone references the key or the scan is incomplete.
+            responses:
+              "204":
+                description: The key was deleted upstream and its description removed.
+              "409":
+                description: Zones still reference the key; no deletion was sent.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGKeyInUse"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+            - $ref: "#/components/parameters/TSIGKeyID"
+          put:
+            operationId: putTSIGKeyDescription
+            x-dans-access-class: operator-only
+            description: Sets the description of a current upstream key. No upstream mutation is sent.
+            requestBody:
+              required: true
+              content:
+                application/json:
+                  schema: {$ref: "#/components/schemas/TSIGKeyDescriptionUpdate"}
+            responses:
+              "200":
+                description: The described key.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/DescribedTSIGKey"}
+              default: {$ref: "#/components/responses/DansError"}
+          delete:
+            operationId: deleteTSIGKeyDescription
+            x-dans-access-class: operator-only
+            description: Removes an orphaned description. A description whose key still exists upstream is refused.
+            responses:
+              "204":
+                description: The orphaned description was removed.
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/servers/{server_id}/tsig-keys/{tsig_key_id}/reveal":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+            - $ref: "#/components/parameters/TSIGKeyID"
+          post:
+            operationId: revealTSIGKeySecret
+            x-dans-access-class: operator-only
+            description: Records a sanitized audit event, then reads the secret upstream. Returns 503 and reads nothing when the audit event cannot be retained.
+            responses:
+              "200":
+                description: The key and its secret.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGKeySecret"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/servers/{server_id}/tsig-keys/{tsig_key_id}/usage":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+            - $ref: "#/components/parameters/TSIGKeyID"
+          get:
+            operationId: getTSIGKeyUsage
+            x-dans-access-class: operator-only
+            description: Reads every current zone's TSIG-ALLOW-AXFR on demand. Returns 503 rather than an unreferenced result when any read fails.
+            responses:
+              "200":
+                description: Zones whose transfer keys reference the key name.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGKeyUsage"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/servers/{server_id}/zones/{zone_id}/transfer-keys":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+            - $ref: "#/components/parameters/TransferZoneID"
+          get:
+            operationId: listZoneTransferKeys
+            x-dans-access-class: operator-only
+            responses:
+              "200":
+                description: The zone's live TSIG-ALLOW-AXFR values.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/ZoneTransferKeyList"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/servers/{server_id}/zones/{zone_id}/transfer-keys/{tsig_key_id}":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+            - $ref: "#/components/parameters/TransferZoneID"
+            - $ref: "#/components/parameters/TSIGKeyID"
+          put:
+            operationId: attachZoneTransferKey
+            x-dans-access-class: operator-only
+            description: Re-reads TSIG-ALLOW-AXFR and writes the merged list in one audited request. Not atomic with direct PowerDNS metadata writes and never retried.
+            responses:
+              "200":
+                description: The resulting live list. No write is sent when the key is already attached.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/ZoneTransferKeyList"}
+              default: {$ref: "#/components/responses/DansError"}
+          delete:
+            operationId: detachZoneTransferKey
+            x-dans-access-class: operator-only
+            description: Re-reads TSIG-ALLOW-AXFR and writes the list without the key in one audited request, preserving every other value. The key need not exist.
+            responses:
+              "200":
+                description: The resulting live list. No write is sent when the key was not attached.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/ZoneTransferKeyList"}
+              default: {$ref: "#/components/responses/DansError"}
+      components:
+        parameters:
+          TSIGServerID:
+            name: server_id
+            in: path
+            required: true
+            schema: {type: string, maxLength: 255}
+          TSIGKeyID:
+            name: tsig_key_id
+            in: path
+            required: true
+            description: "PowerDNS key ID as listed (for example my=5Fkey.), or the key name (my_key or my_key.). Escapes may use either hex case; names match case-insensitively. The limit covers the longest listed ID, a 255-octet name whose 250 label octets are each written as \\DDD and escaped (=5CDDD), with every = percent-encoded (%3D5CDDD)."
+            schema: {type: string, minLength: 1, maxLength: 2004}
+          TransferZoneID:
+            name: zone_id
+            in: path
+            required: true
+            schema: {type: string, minLength: 1, maxLength: 1024}
+        schemas:
+          TSIGKeyAlgorithm:
+            type: string
+            enum: [hmac-sha256, hmac-sha384, hmac-sha512]
+          TSIGKeyDescriptionText:
+            type: string
+            minLength: 1
+            maxLength: 1024
+          DescribedTSIGKey:
+            type: object
+            additionalProperties: false
+            required: [id, name, algorithm, status, description, description_created_by, description_created_at, description_updated_by, description_updated_at]
+            properties:
+              id: {type: string, description: "PowerDNS key ID of the lowercase key name: octets other than letters, digits, and hyphens inside a label are escaped as =XX with uppercase hex, so my_key has ID my=5Fkey."}
+              name: {type: string}
+              algorithm:
+                $ref: "#/components/schemas/NullableString"
+                description: Null for an orphaned description.
+              status: {type: string, enum: [described, undescribed, orphaned]}
+              description: {$ref: "#/components/schemas/NullableString"}
+              description_created_by: {$ref: "#/components/schemas/NullableResourceID"}
+              description_created_at: {$ref: "#/components/schemas/NullableTimestamp"}
+              description_updated_by: {$ref: "#/components/schemas/NullableResourceID"}
+              description_updated_at: {$ref: "#/components/schemas/NullableTimestamp"}
+          DescribedTSIGKeyPage:
+            type: object
+            additionalProperties: false
+            required: [items, next_cursor]
+            properties:
+              items:
+                type: array
+                maxItems: 500
+                items: {$ref: "#/components/schemas/DescribedTSIGKey"}
+              next_cursor: {$ref: "#/components/schemas/NullableString"}
+          TSIGKeyCreate:
+            type: object
+            additionalProperties: false
+            required: [name, description]
+            properties:
+              name: {type: string, minLength: 1, maxLength: 255}
+              algorithm:
+                $ref: "#/components/schemas/TSIGKeyAlgorithm"
+                default: hmac-sha256
+              description: {$ref: "#/components/schemas/TSIGKeyDescriptionText"}
+              secret:
+                type: string
+                minLength: 1
+                maxLength: 1024
+                writeOnly: true
+                description: Optional Base64 secret. PowerDNS generates one when omitted.
+          TSIGKeyCreated:
+            type: object
+            additionalProperties: false
+            required: [id, name, algorithm, secret, description, description_recorded]
+            properties:
+              id: {type: string}
+              name: {type: string}
+              algorithm: {type: string}
+              secret: {type: string, description: Returned only in this response.}
+              description: {$ref: "#/components/schemas/NullableString"}
+              description_recorded: {type: boolean}
+          TSIGKeyDescriptionUpdate:
+            type: object
+            additionalProperties: false
+            required: [description]
+            properties:
+              description: {$ref: "#/components/schemas/TSIGKeyDescriptionText"}
+          TSIGKeySecret:
+            type: object
+            additionalProperties: false
+            required: [id, name, algorithm, secret]
+            properties:
+              id: {type: string}
+              name: {type: string}
+              algorithm: {type: string}
+              secret: {type: string}
+          TSIGZoneReference:
+            type: object
+            additionalProperties: false
+            required: [id, name]
+            properties:
+              id: {type: string}
+              name: {type: string}
+          TSIGKeyUsage:
+            type: object
+            additionalProperties: false
+            required: [id, name, zones]
+            properties:
+              id: {type: string}
+              name: {type: string}
+              zones:
+                type: array
+                items: {$ref: "#/components/schemas/TSIGZoneReference"}
+          TSIGKeyInUse:
+            type: object
+            additionalProperties: false
+            required: [error, zones]
+            properties:
+              error: {type: string}
+              zones:
+                type: array
+                minItems: 1
+                items: {$ref: "#/components/schemas/TSIGZoneReference"}
+          ZoneTransferKey:
+            type: object
+            additionalProperties: false
+            required: [value, status, key_id, detach_id, name, algorithm, description]
+            properties:
+              value: {type: string, description: The TSIG-ALLOW-AXFR value exactly as stored.}
+              status: {type: string, enum: [resolved, unresolved]}
+              key_id: {$ref: "#/components/schemas/NullableString"}
+              detach_id: {$ref: "#/components/schemas/NullableString"}
+              name: {$ref: "#/components/schemas/NullableString"}
+              algorithm: {$ref: "#/components/schemas/NullableString"}
+              description: {$ref: "#/components/schemas/NullableString"}
+          ZoneTransferKeyList:
+            type: object
+            additionalProperties: false
+            required: [zone_id, items]
+            properties:
+              zone_id: {type: string}
+              items:
+                type: array
+                items: {$ref: "#/components/schemas/ZoneTransferKey"}

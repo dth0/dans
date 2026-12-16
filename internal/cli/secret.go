@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 	"github.com/ncode/dans/internal/httpapi"
 	"github.com/ncode/dans/internal/identifier"
 	"github.com/ncode/dans/internal/ratelimit"
+	"github.com/ncode/dans/internal/tsigkey"
 	"github.com/ncode/dans/internal/upstream"
 )
 
@@ -20,7 +22,33 @@ type secretSource struct {
 	name     string
 	env      string
 	file     string
+	optional bool
 	validate func(string) error
+}
+
+// loadTSIGSecret permits omission so PowerDNS can generate the secret.
+// Supplied secrets use the same read-once, bounded, redacted rules as credentials.
+func loadTSIGSecret(file string) (*string, error) {
+	secret, err := loadSecret(secretSource{
+		name:     "TSIG secret",
+		env:      "DANS_TSIG_SECRET",
+		file:     file,
+		optional: true,
+		validate: func(value string) error {
+			if !tsigkey.ValidSecret(value) {
+				return errors.New("not strict Base64 of a non-empty value")
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	value := secret.Value()
+	if value == "" {
+		return nil, nil
+	}
+	return &value, nil
 }
 
 func loadAPIToken(config Config) (httpapi.Secret, error) {
@@ -101,6 +129,9 @@ func loadSecret(source secretSource) (httpapi.Secret, error) {
 		environmentSet = false
 	}
 	fileSet := source.file != ""
+	if source.optional && !environmentSet && !fileSet {
+		return httpapi.Secret{}, nil
+	}
 	if environmentSet == fileSet {
 		return httpapi.Secret{}, fmt.Errorf("load %s: exactly one of %s or its *_file setting is required", source.name, source.env)
 	}

@@ -63,6 +63,17 @@ type DANSOperations interface {
 	RetryZoneBindingDeletion(http.ResponseWriter, *http.Request, api.ZoneBindingID)
 	GetLiveness(http.ResponseWriter, *http.Request)
 	GetReadiness(http.ResponseWriter, *http.Request)
+	ListTSIGKeyDescriptions(http.ResponseWriter, *http.Request, string, api.ListTSIGKeyDescriptionsParams)
+	CreateDescribedTSIGKey(http.ResponseWriter, *http.Request, string)
+	GetDescribedTSIGKey(http.ResponseWriter, *http.Request, string, string)
+	DeleteDescribedTSIGKey(http.ResponseWriter, *http.Request, string, string)
+	PutTSIGKeyDescription(http.ResponseWriter, *http.Request, string, string)
+	DeleteTSIGKeyDescription(http.ResponseWriter, *http.Request, string, string)
+	RevealTSIGKeySecret(http.ResponseWriter, *http.Request, string, string)
+	GetTSIGKeyUsage(http.ResponseWriter, *http.Request, string, string)
+	ListZoneTransferKeys(http.ResponseWriter, *http.Request, string, string)
+	AttachZoneTransferKey(http.ResponseWriter, *http.Request, string, string, string)
+	DetachZoneTransferKey(http.ResponseWriter, *http.Request, string, string, string)
 }
 
 // PowerDNSProxy implements every PowerDNS operation through the generated
@@ -370,7 +381,7 @@ func (proxy *PowerDNSProxy) CreateZone(w http.ResponseWriter, request *http.Requ
 	})
 	if err != nil {
 		metadata.SetUpstreamOutcome("transport_error")
-		proxy.recordOutcome(request.Context(), intent, database.DNSOutcomeInput{Result: "unknown", ResponseClass: "transport_error"})
+		recordIntentOutcome(request.Context(), proxy.MutationTimeout, proxy.Mutations, proxy.AuditFailures, intent, database.DNSOutcomeInput{Result: "unknown", ResponseClass: "transport_error"})
 		httpapi.WriteError(w, requestID, err)
 		return
 	}
@@ -405,7 +416,7 @@ func (proxy *PowerDNSProxy) CreateZone(w http.ResponseWriter, request *http.Requ
 		}
 	}
 	responseDigest := sha256.Sum256(responseBody)
-	proxy.recordOutcome(request.Context(), intent, database.DNSOutcomeInput{
+	recordIntentOutcome(request.Context(), proxy.MutationTimeout, proxy.Mutations, proxy.AuditFailures, intent, database.DNSOutcomeInput{
 		Result: result, ResponseClass: responseClass, ResponseCode: &response.StatusCode, ResponseDigest: responseDigest[:],
 	})
 	if err := upstream.Relay(w, response, requestID); err != nil {
@@ -529,7 +540,7 @@ func (proxy *PowerDNSProxy) forwardIntent(w http.ResponseWriter, request *http.R
 	response, err := proxy.Upstream.Forward(operation)
 	if err != nil {
 		metadata.SetUpstreamOutcome("transport_error")
-		proxy.recordOutcome(request.Context(), intent, database.DNSOutcomeInput{
+		recordIntentOutcome(request.Context(), proxy.MutationTimeout, proxy.Mutations, proxy.AuditFailures, intent, database.DNSOutcomeInput{
 			Result: "unknown", ResponseClass: "transport_error",
 		})
 		httpapi.WriteError(w, requestID, err)
@@ -538,7 +549,7 @@ func (proxy *PowerDNSProxy) forwardIntent(w http.ResponseWriter, request *http.R
 
 	metadata.SetUpstreamOutcome("response")
 	result, responseClass := classifyMutationResponse(response.StatusCode)
-	proxy.recordOutcome(request.Context(), intent, database.DNSOutcomeInput{
+	recordIntentOutcome(request.Context(), proxy.MutationTimeout, proxy.Mutations, proxy.AuditFailures, intent, database.DNSOutcomeInput{
 		Result: result, ResponseClass: responseClass, ResponseCode: &response.StatusCode,
 	})
 	if err := upstream.Relay(w, response, requestID); err != nil {
@@ -546,16 +557,26 @@ func (proxy *PowerDNSProxy) forwardIntent(w http.ResponseWriter, request *http.R
 	}
 }
 
-func (proxy *PowerDNSProxy) recordOutcome(parent context.Context, intent database.DNSIntent, input database.DNSOutcomeInput) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), proxy.MutationTimeout)
+// outcomeContext detaches an outcome write from request cancellation and
+// bounds it by timeout, so a received status is still recorded after the
+// client goes away.
+func outcomeContext(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(parent), timeout)
+}
+
+// recordIntentOutcome records the outcome of intent and reports a failed
+// write to failures when one is configured.
+func recordIntentOutcome(parent context.Context, timeout time.Duration, store interface {
+	RecordDNSOutcome(context.Context, database.DNSOutcomeInput) (database.DNSOutcome, error)
+}, failures AuditFailureReporter, intent database.DNSIntent, input database.DNSOutcomeInput) {
+	ctx, cancel := outcomeContext(parent, timeout)
 	defer cancel()
 	input.IntentEventID = intent.EventID
 	input.OperationID = intent.OperationID
-	if _, err := proxy.Mutations.RecordDNSOutcome(ctx, input); err != nil && proxy.AuditFailures != nil {
-		proxy.AuditFailures.ReportAuditFailure()
+	if _, err := store.RecordDNSOutcome(ctx, input); err != nil && failures != nil {
+		failures.ReportAuditFailure()
 	}
 }
-
 func classifyMutationResponse(status int) (string, string) {
 	switch {
 	case status >= 200 && status < 300:

@@ -80,8 +80,18 @@ The console covers these management areas:
 - API tokens and self-service: token creation and revocation, and views of the current identity, memberships, and effective authority.
 - Zone bindings: inspection and explicit zone-lifetime recovery workflows.
 - Audit: the remaining management API filters and export.
+- TSIG keys: operator-only searchable, cursor-paginated keys and descriptions, creation, audited reveal, live usage, and reference-guarded deletion.
+- Zone transfer keys: operator-only live attachments, unresolved metadata values, and a searchable paginated picker with explicit Save and confirmed detach.
 
-Advanced PowerDNS administration, including key management, TSIG, metadata, transfers, and server configuration, is a separate future slice. Existing DNSSEC switches in zone forms remain part of the first release.
+Advanced PowerDNS administration, including DNSSEC key management, general metadata, inbound transfers, and server configuration, is a separate future slice. Existing DNSSEC switches in zone forms remain part of the first release.
+
+### TSIG keys and outbound transfer access
+
+The TSIG key list distinguishes described keys, keys created outside DANS with no description, and orphaned descriptions. Operators can create a key with a supplied Base64 secret or generate one, edit descriptions, remove orphaned descriptions, and inspect live referencing zones. Creation and confirmed audited Reveal show a secret with Copy only in the current dialog; closing it or navigating away clears secret input and display state. Secrets are never stored in browser persistence, URLs, history state, or later metadata views. If creation succeeds without storing its description, the console explains that the key exists and the description must be added separately.
+
+Deletion explains the loss of secondary transfer access and shows referencing zones when refused. The explicit **Detach from all and delete** workflow requires a separate confirmation for each sequential detach, retains progress and results, and stops at the first failure without deleting or retrying. After all detachments succeed, deletion requires a new explicit confirmation and reference scan.
+
+The zone **Transfer keys** panel reads live metadata, including unresolved values. Its server-side name-prefix picker can find keys beyond the first page. Save sends one attach request and displays the observed refreshed list; detach requires confirmation and targets the value's `detach_id`, and a value that is not a valid key name cannot be detached. Other values are preserved. These read-merge-write changes are not atomic with direct PowerDNS metadata writes: concurrent direct writes can be overwritten, and direct writes bypass the key deletion reference guard. The console never automatically retries or reconciles a mutation; uncertain outcomes require inspecting current state before a new action.
 
 The existing management API and CLI provide the core operations. Retain the console's existing authentication, authorization, and UI foundations, with the additions described below.
 

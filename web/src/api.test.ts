@@ -1,6 +1,192 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { request, APIError } from "./api.ts";
+import {
+  request,
+  APIError,
+  queryPath,
+  tsigKeysPath,
+  createTSIGKey,
+  putTSIGKeyDescription,
+  deleteTSIGKeyDescription,
+  revealTSIGKey,
+  getTSIGKeyUsage,
+  deleteTSIGKey,
+  listZoneTransferKeys,
+  attachZoneTransferKey,
+  detachZoneTransferKey,
+} from "./api.ts";
+
+test("TSIG list paths carry the encoded name prefix and cursor", () => {
+  const page = (name_prefix: string, cursor: string) =>
+    new URL(
+      "/api/v1" +
+        queryPath(queryPath(tsigKeysPath, { name_prefix }), {
+          limit: "100",
+          cursor,
+        }),
+      "https://example.test",
+    );
+  const url = page("MiX_% ?#", "opaque+/=");
+  assert.equal(url.pathname, "/api/v1/dans/servers/localhost/tsig-keys");
+  assert.deepEqual(
+    [...url.searchParams],
+    [
+      ["name_prefix", "MiX_% ?#"],
+      ["limit", "100"],
+      ["cursor", "opaque+/="],
+    ],
+  );
+  assert.deepEqual([...page("", "").searchParams], [["limit", "100"]]);
+});
+
+test("TSIG clients encode every key and zone path and send only intended mutations", async () => {
+  const original = globalThis.fetch;
+  const calls: { url: string; method: string; body: unknown }[] = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({
+      url: String(url),
+      method: init?.method || "GET",
+      body: init?.body ? JSON.parse(String(init.body)) : null,
+    });
+    return Response.json({ items: [], next_cursor: null });
+  };
+  try {
+    const key = "Key/with ?#.",
+      zone = "zone/ ?#.";
+    const base = "/api/v1/dans/servers/localhost/tsig-keys";
+    const path = base + "/" + encodeURIComponent(key);
+    const transfer =
+      "/api/v1/dans/servers/localhost/zones/" +
+      encodeURIComponent(zone) +
+      "/transfer-keys";
+    await createTSIGKey({ name: "key", description: "Transfers" });
+    await putTSIGKeyDescription(key, "Updated");
+    await deleteTSIGKeyDescription(key);
+    await revealTSIGKey(key);
+    await getTSIGKeyUsage(key);
+    await deleteTSIGKey(key);
+    await listZoneTransferKeys(zone);
+    await attachZoneTransferKey(zone, key);
+    await detachZoneTransferKey(zone, key);
+    assert.deepEqual(calls, [
+      {
+        url: base,
+        method: "POST",
+        body: { name: "key", description: "Transfers" },
+      },
+      {
+        url: path + "/description",
+        method: "PUT",
+        body: { description: "Updated" },
+      },
+      { url: path + "/description", method: "DELETE", body: null },
+      { url: path + "/reveal", method: "POST", body: null },
+      { url: path + "/usage", method: "GET", body: null },
+      { url: path, method: "DELETE", body: null },
+      { url: transfer, method: "GET", body: null },
+      {
+        url: transfer + "/" + encodeURIComponent(key),
+        method: "PUT",
+        body: null,
+      },
+      {
+        url: transfer + "/" + encodeURIComponent(key),
+        method: "DELETE",
+        body: null,
+      },
+    ]);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("TSIG refusal references and errors survive mapping; uncertain writes never replay", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  try {
+    const zones = [
+      { id: "one.", name: "one." },
+      { id: "two.", name: "two." },
+    ];
+    globalThis.fetch = async () => {
+      calls++;
+      return Response.json(
+        { error: "Key referenced", errors: ["detach first"], zones },
+        { status: 409 },
+      );
+    };
+    await assert.rejects(deleteTSIGKey("key."), (error) => {
+      assert.ok(error instanceof APIError);
+      assert.equal(error.message, "Key referenced — detach first");
+      assert.deepEqual(error.zones, zones);
+      assert.equal(error.uncertain, false);
+      return true;
+    });
+    assert.equal(calls, 1);
+    globalThis.fetch = async () => {
+      calls++;
+      return Response.json({ error: "incomplete scan" }, { status: 503 });
+    };
+    await assert.rejects(
+      getTSIGKeyUsage("key."),
+      (error) =>
+        error instanceof APIError && !error.uncertain && error.status === 503,
+    );
+    globalThis.fetch = async () => {
+      calls++;
+      throw new TypeError("lost response");
+    };
+    await assert.rejects(
+      createTSIGKey({ name: "key", description: "Transfer" }),
+      (error) => error instanceof APIError && error.uncertain,
+    );
+    await assert.rejects(
+      attachZoneTransferKey("zone.", "key."),
+      (error) => error instanceof APIError && error.uncertain,
+    );
+    assert.equal(calls, 4);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+test("a key deletion refused with a DANS 503 body is definite; other 503s stay unknown", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  const detail = "the zone reference scan did not complete; retry later";
+  try {
+    globalThis.fetch = async () => {
+      calls++;
+      return Response.json({ error: detail }, { status: 503 });
+    };
+    await assert.rejects(deleteTSIGKey("key."), (error) => {
+      assert.ok(error instanceof APIError);
+      assert.equal(error.status, 503);
+      assert.equal(error.uncertain, false);
+      assert.equal(error.message, detail);
+      return true;
+    });
+    await assert.rejects(
+      createTSIGKey({ name: "key.", description: "Transfers" }),
+      (error) => error instanceof APIError && error.uncertain,
+    );
+    await assert.rejects(
+      request("/zones/example.org.", { method: "PATCH", body: "{}" }),
+      (error) => error instanceof APIError && error.uncertain,
+    );
+    globalThis.fetch = async () => {
+      calls++;
+      return new Response("Service Unavailable", { status: 503 });
+    };
+    await assert.rejects(
+      deleteTSIGKey("key."),
+      (error) =>
+        error instanceof APIError && error.uncertain && error.status === 503,
+    );
+    assert.equal(calls, 4);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
 test("same-origin reads carry cookies without token headers or automatic retry", async () => {
   const original = globalThis.fetch;
   let calls = 0;

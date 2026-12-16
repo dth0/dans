@@ -10,6 +10,7 @@ import (
 
 	contractapi "github.com/ncode/dans/api/openapi"
 	"github.com/ncode/dans/internal/contract"
+	"github.com/ncode/dans/internal/ratelimit"
 )
 
 func TestContractValidationHonorsGlobalAndOperationServerURLs(t *testing.T) {
@@ -117,6 +118,91 @@ func TestContractValidationPreservesValidatedBodyAndPathParameters(t *testing.T)
 	}
 }
 
+func TestContractRoutesTSIGOperationsAsOperatorOnly(t *testing.T) {
+	t.Parallel()
+
+	middleware := newTestContract(t)
+	builtin := ratelimit.BuiltinPolicy()
+	const base = "/api/v1/dans/servers/localhost"
+	tests := []struct {
+		method, path, body, operation string
+	}{
+		{http.MethodGet, base + "/tsig-keys?limit=2&name_prefix=xfr", "", "listTSIGKeyDescriptions"},
+		{http.MethodPost, base + "/tsig-keys", `{"name":"xfr.example","description":"site A secondary"}`, "createDescribedTSIGKey"},
+		{http.MethodGet, base + "/tsig-keys/xfr.example.", "", "getDescribedTSIGKey"},
+		{http.MethodDelete, base + "/tsig-keys/xfr.example.", "", "deleteDescribedTSIGKey"},
+		{http.MethodPut, base + "/tsig-keys/xfr.example./description", `{"description":"site B"}`, "putTSIGKeyDescription"},
+		{http.MethodDelete, base + "/tsig-keys/xfr.example./description", "", "deleteTSIGKeyDescription"},
+		{http.MethodPost, base + "/tsig-keys/xfr.example./reveal", "", "revealTSIGKeySecret"},
+		{http.MethodGet, base + "/tsig-keys/xfr.example./usage", "", "getTSIGKeyUsage"},
+		{http.MethodGet, base + "/zones/example.com./transfer-keys", "", "listZoneTransferKeys"},
+		{http.MethodPut, base + "/zones/example.com./transfer-keys/xfr.example.", "", "attachZoneTransferKey"},
+		{http.MethodDelete, base + "/zones/example.com./transfer-keys/xfr.example.", "", "detachZoneTransferKey"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.operation, func(t *testing.T) {
+			t.Parallel()
+			var reached atomic.Bool
+			handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+				reached.Store(true)
+				information, _ := RouteInfoFromContext(request.Context())
+				if information.OperationID != tt.operation || information.AccessClass != contract.AccessOperatorOnly {
+					t.Errorf("route = %+v, want %s operator-only", information, tt.operation)
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			var body io.Reader
+			if tt.body != "" {
+				body = strings.NewReader(tt.body)
+			}
+			request := httptest.NewRequest(tt.method, tt.path, body)
+			if tt.body != "" {
+				request.Header.Set("Content-Type", "application/json")
+			}
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, request)
+			if recorder.Code != http.StatusNoContent || !reached.Load() {
+				t.Fatalf("status = %d body=%q, want the operation routed", recorder.Code, recorder.Body.String())
+			}
+			if got := builtin.OperationBucket(tt.operation); got != builtin.DefaultOperation {
+				t.Errorf("OperationBucket(%s) = %+v, want built-in default %+v", tt.operation, got, builtin.DefaultOperation)
+			}
+			if cost := builtin.ChangeCost(tt.operation, nil); cost != 0 {
+				t.Errorf("ChangeCost(%s) = %d, want 0", tt.operation, cost)
+			}
+		})
+	}
+}
+
+func TestContractRejectsInvalidTSIGKeyCreationBeforeDownstream(t *testing.T) {
+	t.Parallel()
+
+	middleware := newTestContract(t)
+	tests := map[string]string{
+		"hmac-md5":            `{"name":"k","description":"d","algorithm":"hmac-md5"}`,
+		"hmac-sha1":           `{"name":"k","description":"d","algorithm":"hmac-sha1"}`,
+		"hmac-sha224":         `{"name":"k","description":"d","algorithm":"hmac-sha224"}`,
+		"unknown algorithm":   `{"name":"k","description":"d","algorithm":"gss-tsig"}`,
+		"empty description":   `{"name":"k","description":""}`,
+		"long description":    `{"name":"k","description":"` + strings.Repeat("é", 1025) + `"}`,
+		"missing description": `{"name":"k"}`,
+		"undeclared property": `{"name":"k","description":"d","key":"c2VjcmV0"}`,
+	}
+	for name, body := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int64
+			handler := middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { calls.Add(1) }))
+			request := httptest.NewRequest(http.MethodPost, "/api/v1/dans/servers/localhost/tsig-keys", strings.NewReader(body))
+			request.Header.Set("Content-Type", "application/json")
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, request)
+			if recorder.Code != http.StatusUnprocessableEntity || calls.Load() != 0 {
+				t.Errorf("status = %d calls = %d body=%q, want 422 before downstream", recorder.Code, calls.Load(), recorder.Body.String())
+			}
+		})
+	}
+}
 func newTestContract(t *testing.T) Middleware {
 	t.Helper()
 	document, err := contractapi.Spec()

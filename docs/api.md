@@ -170,3 +170,129 @@ First access returns `202` with state `indexing` while a background worker reads
 A browse cursor is bound to the zone, filters, lifetime, and content revision. It must be used with the original filters. Invalid cursors return `400`; a superseded generation or revision returns `409` and the client restarts at the first page. Unlike management collections, this endpoint has a fixed 100-row page size. Normal PowerDNS compatibility responses remain unchanged.
 
 Affected RRsets are re-read after DANS mutations across API instances. Viewed zones also refresh fully every five minutes, and closed pages cease keeping zones active. The index is rebuildable read state; live PowerDNS reads and current authorization remain required for edits. Effective `/dans/me/delegations` entries additionally include `zone_id` and `zone_name` for permission explanations.
+
+## TSIG keys and transfer keys
+
+DANS operators can manage PowerDNS TSIG keys and the keys each zone allows for outbound zone transfers. Every route below is operator-only and sits under `/api/v1/dans/servers/localhost`; any other `server_id` returns `422`. PowerDNS stays the source of truth: DANS stores only an optional description per key and reads keys and transfer-key metadata live on every request. It never stores a secret.
+
+A key is addressed by its PowerDNS key ID or its name. PowerDNS escapes key-name octets other than letters, digits, and hyphens inside a label as `=XX` with uppercase hex, so the key `my_key` has ID `my=5Fkey.`. A route accepts the listed ID, with either hex case, or the plain name with or without the trailing dot, and matches case-insensitively, so `my=5Fkey.`, `my=5fkey.`, `MY_KEY`, and `my_key.` name the same key. Every `id` DANS reports is the escaped ID of the lowercase name, with uppercase hex and a trailing dot.
+
+| Method and path | Success | Purpose |
+| --- | --- | --- |
+| `GET /tsig-keys` | `200` | Paginated keys and orphaned descriptions. |
+| `POST /tsig-keys` | `201` | Create a key upstream and record its description. |
+| `GET /tsig-keys/{tsig_key_id}` | `200` | One key or orphaned description, without its secret. |
+| `PUT /tsig-keys/{tsig_key_id}/description` | `200` | Describe a current key, including one created outside DANS. |
+| `DELETE /tsig-keys/{tsig_key_id}/description` | `204` | Remove an orphaned description. |
+| `POST /tsig-keys/{tsig_key_id}/reveal` | `200` | Audited read of the key's secret. |
+| `GET /tsig-keys/{tsig_key_id}/usage` | `200` | Zones whose transfer keys reference the key. |
+| `DELETE /tsig-keys/{tsig_key_id}` | `204` | Reference-guarded key deletion. |
+| `GET /zones/{zone_id}/transfer-keys` | `200` | The zone's live `TSIG-ALLOW-AXFR` values. |
+| `PUT /zones/{zone_id}/transfer-keys/{tsig_key_id}` | `200` | Attach a key to the zone. |
+| `DELETE /zones/{zone_id}/transfer-keys/{tsig_key_id}` | `200` | Detach a key from the zone. |
+
+Errors use the usual DANS error body. In addition to the shared `401`, `403`, and `413`/`429` responses, these routes return `422` for a request that breaks the rules below (no upstream request is sent), `404` for an unknown key, description, or zone, `502` when PowerDNS otherwise rejects a request or answers with an unreadable response, `504` when the PowerDNS deadline expires, and `503` when a required audit record cannot be written or a reference scan is incomplete. `422`, `404`, and `409` can also relay a PowerDNS rejection of a forwarded request; that response carries `PowerDNS returned status N`, and the upstream attempt is audited. A PowerDNS rejection is always reported as `PowerDNS returned status N`; DANS does not relay its body, which may echo request content.
+
+### Listing
+
+`GET /tsig-keys` accepts `limit` (default 100, at most 500), `cursor`, and `name_prefix`. Items are sorted by key ID. `name_prefix` matches the start of the key name literally and case-insensitively, and pagination applies after filtering, so a match beyond the first unfiltered page is still found. A cursor is bound to its `name_prefix`; reusing it with another prefix or altering it returns `422`. Each item has one of three statuses:
+
+- `described`: the key exists in PowerDNS and has a DANS description.
+- `undescribed`: the key exists in PowerDNS without a description, for example because it was created through the PowerDNS-compatible route.
+- `orphaned`: a description remains but the key no longer exists in PowerDNS. Its `algorithm` is `null`.
+
+```http
+GET /api/v1/dans/servers/localhost/tsig-keys?limit=2
+```
+
+```json
+{"items":[{"algorithm":null,"description":"Removed through PowerDNS","description_created_at":"2026-03-01T12:00:00Z","description_created_by":"00000000-0000-4000-8000-000000000010","description_updated_at":"2026-03-01T12:00:00Z","description_updated_by":"00000000-0000-4000-8000-000000000010","id":"gone-key.","name":"gone-key","status":"orphaned"},{"algorithm":"hmac-sha512","description":null,"description_created_at":null,"description_created_by":null,"description_updated_at":null,"description_updated_by":null,"id":"legacy-key.","name":"legacy-key","status":"undescribed"}],"next_cursor":"Asx6-EB4QsctNUmOIApsZWdhY3kta2V5AA"}
+```
+
+### Creating and describing keys
+
+`POST /tsig-keys` takes `name`, `description`, and optional `algorithm` and `secret`:
+
+- `name` is a DNS name whose labels contain only letters, digits, `-`, and `_`.
+- `algorithm` is `hmac-sha256` (the default), `hmac-sha384`, or `hmac-sha512`. Older algorithms such as `hmac-md5`, `hmac-sha1`, and `hmac-sha224` are refused with `422`.
+- `secret` is optional strict Base64. When it is omitted, PowerDNS generates one.
+- `description` is 1 to 1024 UTF-8 characters and must not contain NUL (U+0000), which PostgreSQL cannot store.
+
+DANS records a `dans.tsig_key.create` audit intent, sends one `POST /tsigkeys` upstream, and records the outcome. The intent's request digest covers only the name, algorithm, description, and whether a secret was supplied; it never covers the secret. On success the description is stored in the outcome transaction, replacing any orphaned description for the same key ID. The secret appears only in this response:
+
+```http
+POST /api/v1/dans/servers/localhost/tsig-keys
+Content-Type: application/json
+
+{"name":"xfr-key","description":"Secondary transfers"}
+```
+
+```json
+{"algorithm":"hmac-sha256","description":"Secondary transfers","description_recorded":true,"id":"xfr-key.","name":"xfr-key","secret":"BASE64_SECRET"}
+```
+
+If PowerDNS reports an existing key with that name, DANS returns `409` and leaves the existing description unchanged. A definite upstream failure changes no description. When the outcome is unknown (a `502` transport failure, a `504`, or an unreadable creation response) DANS writes no description and never resends the request; list the keys before trying again. A key created that way appears as `undescribed`. If PowerDNS created the key but DANS cannot store the outcome, the response is still `201` with the secret, `"description": null`, and `"description_recorded": false`, and the instance reports the audit failure.
+
+`PUT /tsig-keys/{tsig_key_id}/description` with `{"description":"..."}` sets or replaces the description of a key that currently exists upstream; a missing key returns `404` and creates nothing. The first description records its creator, later changes record the updater, and each change is audited as `dans.tsig_key_description.update`. `DELETE /tsig-keys/{tsig_key_id}/description` removes only orphaned descriptions, audited as `dans.tsig_key_description.delete`; removing the description of a current key returns `409`. Neither route writes to PowerDNS.
+
+### Revealing a secret
+
+`POST /tsig-keys/{tsig_key_id}/reveal` commits a `dans.tsig_key.reveal` audit event before it reads the key from PowerDNS, and returns `{id, name, algorithm, secret}` with `Cache-Control: no-store`. If the audit event cannot be committed, DANS returns `503` and does not read the secret. The audit event never contains the secret.
+
+### Transfer keys
+
+`GET /zones/{zone_id}/transfer-keys` reads the zone's `TSIG-ALLOW-AXFR` metadata live. A missing kind is an empty list. Each value is reported exactly as stored and resolved against the current keys; values that match no key are `unresolved`. `detach_id` is the key ID that detaches exactly that value: the value read literally as a key name, then escaped. It equals `key_id` for resolved values. The unresolved value `my=5Fkey` has the detach ID `my=3D5fkey.`, so detaching it never removes the key `my_key`, whose ID `my=5Fkey.` differs. A value that is not a valid key name has a `null` `detach_id` and cannot be detached through DANS. A metadata response that does not name `TSIG-ALLOW-AXFR` with an array of string values is an upstream error (`502`); a `null` value is malformed.
+
+`PUT /zones/{zone_id}/transfer-keys/{tsig_key_id}` checks that the key exists, re-reads the metadata, and adds the key while keeping every other value, including unresolved ones. `DELETE` on the same path removes the key the same way and does not require the key to exist, so references to deleted keys can be cleaned up. Values are key names, not escaped IDs, and are compared ignoring case and the trailing dot, so `my_key` matches the key with ID `my=5Fkey.`. When the list would not change, the route returns `200` without a write. Otherwise DANS records a `dans.zone_transfer_key.attach` or `.detach` intent targeting the zone, with the key ID in its details, and sends one metadata `PUT`, or one metadata `DELETE` when a detach empties the list. Both routes return the resulting list and are never retried:
+
+```http
+PUT /api/v1/dans/servers/localhost/zones/a.example./transfer-keys/XFR-KEY
+```
+
+```json
+{"items":[{"algorithm":null,"description":null,"detach_id":"ghost-key.","key_id":null,"name":null,"status":"unresolved","value":"Ghost-Key."},{"algorithm":"hmac-sha256","description":"Secondary transfers","detach_id":"xfr-key.","key_id":"xfr-key.","name":"xfr-key","status":"resolved","value":"xfr-key"}],"zone_id":"a.example."}
+```
+
+Attaching a key that does not exist returns `409` without a metadata write:
+
+```json
+{"error":"conflict","errors":["the TSIG key does not exist"]}
+```
+
+DANS serializes its own TSIG key, description, and transfer-key changes across every API instance with PostgreSQL advisory locks. An attach holds the key and then the zone, a detach holds the zone, and a delete holds the key from its reference scan through its deletion. Key creation, description changes, and orphan-description removal hold the key from their upstream request through their description write. Two DANS detaches from one zone therefore both apply, a delete never removes a key that a concurrent DANS attach is referencing, and a delete never removes the description of a key recreated through DANS while it ran. A change that cannot take its locks within `database_lock_timeout` (2 seconds by default) returns `503` and sends no upstream request:
+
+```json
+{"error":"service unavailable","errors":["another TSIG change is in progress; retry later"]}
+```
+
+The locks do not cover the PowerDNS-compatible TSIG and metadata routes or writes made directly to PowerDNS. PowerDNS has no conditional metadata write, so an attach or detach is not atomic with such a write, and the later write wins.
+
+### Usage and guarded deletion
+
+`GET /tsig-keys/{tsig_key_id}/usage` and `DELETE /tsig-keys/{tsig_key_id}` share one reference scan. It lists the current zones from PowerDNS, then reads each zone's `TSIG-ALLOW-AXFR`, at most 8 reads at a time within the request deadline. A zone count of N costs N + 1 upstream reads, about 401 at the 400-zone capacity target, so both routes run only on demand. The scan fails closed: if the key or zone list is not an array or contains `null`, a zone read fails or returns a malformed response (including a `null` metadata value), or the deadline expires, the route returns `503` instead of an incomplete answer:
+
+```json
+{"error":"service unavailable","errors":["the zone reference scan did not complete; retry later"]}
+```
+
+```http
+GET /api/v1/dans/servers/localhost/tsig-keys/xfr-key./usage
+```
+
+```json
+{"id":"xfr-key.","name":"xfr-key","zones":[{"id":"a.example.","name":"a.example."}]}
+```
+
+While any zone references the key, `DELETE` returns `409` listing the zones and sends no deletion:
+
+```json
+{"error":"TSIG key is still attached to zones","zones":[{"id":"a.example.","name":"a.example."}]}
+```
+
+When no zone references it, DANS records a `dans.tsig_key.delete` intent and sends one `DELETE /tsigkeys/{id}`. A `2xx` or `404` result returns `204` and removes the description in the outcome transaction. Any other result keeps the description and is not retried.
+
+PowerDNS keeps `TSIG-ALLOW-AXFR` values after a key is deleted, and a key recreated with the same name regains transfer access. The guard exists for that reason, but it does not cover keys deleted through the PowerDNS-compatible route, which DANS leaves unchanged; see [the TSIG runbook](operations/runbooks.md#tsig-keys-and-direct-powerdns-writes).
+
+### Compatibility routes
+
+The PowerDNS-compatible `/api/v1/servers/localhost/tsigkeys` and zone metadata routes keep their operator-only class, PowerDNS validation, raw response bodies, and `powerdns.tsig_key.*` and `powerdns.metadata.*` audit actions. Keys and attachments written through them appear in the DANS views above with no reconciliation step.
