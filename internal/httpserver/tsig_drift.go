@@ -324,38 +324,52 @@ func (h *TSIGHandler) readUpstreamKey(ctx context.Context, name string) (*api.TS
 
 func (h *TSIGHandler) ResyncTSIGKeys(ctx context.Context, request api.ResyncTSIGKeysRequestObject) (api.ResyncTSIGKeysResponseObject, error) {
 	result, status, err := h.resync(ctx, request.ServerId, "")
-	switch {
-	case err != nil:
-		body, status := strictAPIError(err)
-		return api.ResyncTSIGKeysdefaultJSONResponse{Body: body, StatusCode: status}, nil
-	case status == http.StatusConflict:
-		return api.ResyncTSIGKeys409JSONResponse(result), nil
-	case status == http.StatusBadGateway:
-		return api.ResyncTSIGKeys502JSONResponse(result), nil
-	case status == http.StatusServiceUnavailable:
-		return api.ResyncTSIGKeys503JSONResponse(result), nil
-	case status == http.StatusGatewayTimeout:
-		return api.ResyncTSIGKeys504JSONResponse(result), nil
+	if err == nil && status == 0 {
+		return api.ResyncTSIGKeys200JSONResponse(result), nil
 	}
-	return api.ResyncTSIGKeys200JSONResponse(result), nil
+	failed, body, status := tsigResyncStopped(result, status, err)
+	switch status {
+	case http.StatusConflict:
+		return api.ResyncTSIGKeys409JSONResponse(failed), nil
+	case http.StatusBadGateway:
+		return api.ResyncTSIGKeys502JSONResponse(failed), nil
+	case http.StatusServiceUnavailable:
+		return api.ResyncTSIGKeys503JSONResponse(failed), nil
+	case http.StatusGatewayTimeout:
+		return api.ResyncTSIGKeys504JSONResponse(failed), nil
+	}
+	return api.ResyncTSIGKeysdefaultJSONResponse{Body: body, StatusCode: status}, nil
 }
 
 func (h *TSIGHandler) ResyncZoneTransferKeys(ctx context.Context, request api.ResyncZoneTransferKeysRequestObject) (api.ResyncZoneTransferKeysResponseObject, error) {
 	result, status, err := h.resync(ctx, request.ServerId, request.ZoneId)
-	switch {
-	case err != nil:
-		body, status := strictAPIError(err)
-		return api.ResyncZoneTransferKeysdefaultJSONResponse{Body: body, StatusCode: status}, nil
-	case status == http.StatusConflict:
-		return api.ResyncZoneTransferKeys409JSONResponse(result), nil
-	case status == http.StatusBadGateway:
-		return api.ResyncZoneTransferKeys502JSONResponse(result), nil
-	case status == http.StatusServiceUnavailable:
-		return api.ResyncZoneTransferKeys503JSONResponse(result), nil
-	case status == http.StatusGatewayTimeout:
-		return api.ResyncZoneTransferKeys504JSONResponse(result), nil
+	if err == nil && status == 0 {
+		return api.ResyncZoneTransferKeys200JSONResponse(result), nil
 	}
-	return api.ResyncZoneTransferKeys200JSONResponse(result), nil
+	failed, body, status := tsigResyncStopped(result, status, err)
+	switch status {
+	case http.StatusConflict:
+		return api.ResyncZoneTransferKeys409JSONResponse(failed), nil
+	case http.StatusBadGateway:
+		return api.ResyncZoneTransferKeys502JSONResponse(failed), nil
+	case http.StatusServiceUnavailable:
+		return api.ResyncZoneTransferKeys503JSONResponse(failed), nil
+	case http.StatusGatewayTimeout:
+		return api.ResyncZoneTransferKeys504JSONResponse(failed), nil
+	}
+	return api.ResyncZoneTransferKeysdefaultJSONResponse{Body: body, StatusCode: status}, nil
+}
+
+// tsigResyncStopped is the body of a resync that did not finish: its progress
+// when it stopped at status after progress or at a push, and otherwise the
+// error body, which the statuses with a declared stop body also carry.
+func tsigResyncStopped(result api.TSIGResyncResult, status int, err error) (api.TSIGResyncFailed, api.Error, int) {
+	if err != nil {
+		body, status := strictAPIError(err)
+		return api.TSIGResyncFailed{Error: body.Error, Errors: body.Errors}, body, status
+	}
+	text, _ := result.Error.Get()
+	return api.TSIGResyncFailed{Error: string(text), Applied: &result.Applied, Failed: &result.Failed}, api.Error{}, status
 }
 
 // resync pushes every managed key and attachment that differs from PowerDNS,
@@ -407,7 +421,7 @@ func (h *TSIGHandler) resync(ctx context.Context, serverID, zoneID string) (api.
 	}
 	result := api.TSIGResyncResult{Applied: []api.TSIGDriftItem{}, Failed: []api.TSIGDriftItem{}, Error: nullable.NewNullNullable[api.NullableString]()}
 	status := 0
-	err = h.withManagedLocks(ctx, locks, func(store TSIGStore, epoch int64) error {
+	err = h.withManagedLocks(ctx, actor, locks, func(store TSIGStore, epoch int64) error {
 		state, err := h.readDrift(ctx, store, actor, epoch, zoneID, false)
 		if err != nil {
 			return err

@@ -1834,25 +1834,25 @@ actions:
                   application/json:
                     schema: {$ref: "#/components/schemas/TSIGResyncResult"}
               "409":
-                description: After earlier pushes were applied, a conflict refused the next one before it was sent; applied lists what was applied and failed names it.
+                description: A conflict refused the next push before it was sent. With applied and failed, earlier pushes were applied; without them, nothing was sent.
                 content:
                   application/json:
-                    schema: {$ref: "#/components/schemas/TSIGResyncResult"}
+                    schema: {$ref: "#/components/schemas/TSIGResyncFailed"}
               "502":
                 description: A push failed; applied lists what was applied before it and failed names it.
                 content:
                   application/json:
-                    schema: {$ref: "#/components/schemas/TSIGResyncResult"}
+                    schema: {$ref: "#/components/schemas/TSIGResyncFailed"}
               "503":
-                description: After earlier pushes were applied, the next one's audit record could not be stored, so it was not sent; applied lists what was applied and failed names it.
+                description: A read, a lock, or the next push's audit record failed, so it was not sent. With applied and failed, earlier pushes were applied; without them, nothing was sent.
                 content:
                   application/json:
-                    schema: {$ref: "#/components/schemas/TSIGResyncResult"}
+                    schema: {$ref: "#/components/schemas/TSIGResyncFailed"}
               "504":
-                description: A push's outcome is unknown; applied lists what was applied before it and failed names it.
+                description: A push's outcome is unknown, or DANS could not confirm whether it stored the next push's record, which was then not sent. applied lists what was applied before it and failed names it; without them, nothing had been applied.
                 content:
                   application/json:
-                    schema: {$ref: "#/components/schemas/TSIGResyncResult"}
+                    schema: {$ref: "#/components/schemas/TSIGResyncFailed"}
               default: {$ref: "#/components/responses/DansError"}
         "/dans/servers/{server_id}/tsig-keys/{tsig_key_id}":
           parameters:
@@ -1884,17 +1884,17 @@ actions:
                   application/json:
                     schema: {$ref: "#/components/schemas/TSIGKeyDeleteFailed"}
               "409":
-                description: After zones were detached, a conflict refused the next step before it was sent; the key was kept and the result is reported as for 502.
+                description: A conflict refused the next step before it was sent; the key was kept. With detached and failed, zones were already detached, as for 502; without them, nothing was sent.
                 content:
                   application/json:
                     schema: {$ref: "#/components/schemas/TSIGKeyDeleteFailed"}
               "503":
-                description: After zones were detached, a zone read or an audit record failed, so the next step was not sent; the key was kept and the result is reported as for 502.
+                description: A read, a lock, or an audit record failed, so the next step was not sent; the key was kept. With detached and failed, zones were already detached, as for 502; without them, nothing was sent.
                 content:
                   application/json:
                     schema: {$ref: "#/components/schemas/TSIGKeyDeleteFailed"}
               "504":
-                description: An upstream write's outcome is unknown; the result is reported as for 502.
+                description: An upstream write's outcome is unknown, or DANS could not confirm whether it stored the next step's record, which was then not sent. detached and failed are reported as for 502; without them, nothing had been detached.
                 content:
                   application/json:
                     schema: {$ref: "#/components/schemas/TSIGKeyDeleteFailed"}
@@ -2013,25 +2013,25 @@ actions:
                   application/json:
                     schema: {$ref: "#/components/schemas/TSIGResyncResult"}
               "409":
-                description: After earlier pushes were applied, a conflict refused the next one before it was sent; applied lists what was applied and failed names it.
+                description: A conflict refused the next push before it was sent. With applied and failed, earlier pushes were applied; without them, nothing was sent.
                 content:
                   application/json:
-                    schema: {$ref: "#/components/schemas/TSIGResyncResult"}
+                    schema: {$ref: "#/components/schemas/TSIGResyncFailed"}
               "502":
                 description: A push failed; applied lists what was applied before it and failed names it.
                 content:
                   application/json:
-                    schema: {$ref: "#/components/schemas/TSIGResyncResult"}
+                    schema: {$ref: "#/components/schemas/TSIGResyncFailed"}
               "503":
-                description: After earlier pushes were applied, the next one's audit record could not be stored, so it was not sent; applied lists what was applied and failed names it.
+                description: A read, a lock, or the next push's audit record failed, so it was not sent. With applied and failed, earlier pushes were applied; without them, nothing was sent.
                 content:
                   application/json:
-                    schema: {$ref: "#/components/schemas/TSIGResyncResult"}
+                    schema: {$ref: "#/components/schemas/TSIGResyncFailed"}
               "504":
-                description: A push's outcome is unknown; applied lists what was applied before it and failed names it.
+                description: A push's outcome is unknown, or DANS could not confirm whether it stored the next push's record, which was then not sent. applied lists what was applied before it and failed names it; without them, nothing had been applied.
                 content:
                   application/json:
-                    schema: {$ref: "#/components/schemas/TSIGResyncResult"}
+                    schema: {$ref: "#/components/schemas/TSIGResyncFailed"}
               default: {$ref: "#/components/responses/DansError"}
         "/dans/servers/{server_id}/zones/{zone_id}/transfer-keys/{tsig_key_id}":
           parameters:
@@ -2215,9 +2215,13 @@ actions:
           TSIGKeyDeleteFailed:
             type: object
             additionalProperties: false
-            required: [error, detached, failed]
+            description: A deletion that stopped. detached and failed are present together when it stopped after detaching zones or at an upstream write; a refusal before anything was sent carries only error and errors, as Error does.
+            required: [error]
             properties:
               error: {type: string}
+              errors:
+                type: array
+                items: {type: string}
               detached:
                 type: array
                 items: {$ref: "#/components/schemas/TSIGZoneReference"}
@@ -2273,6 +2277,23 @@ actions:
             properties:
               items:
                 type: array
+                items: {$ref: "#/components/schemas/TSIGDriftItem"}
+          TSIGResyncFailed:
+            type: object
+            additionalProperties: false
+            description: A resync that stopped. applied and failed are present together when it stopped after a push was applied or at a push; a refusal before anything was sent carries only error and errors, as Error does.
+            required: [error]
+            properties:
+              error: {type: string}
+              errors:
+                type: array
+                items: {type: string}
+              applied:
+                type: array
+                items: {$ref: "#/components/schemas/TSIGDriftItem"}
+              failed:
+                type: array
+                maxItems: 1
                 items: {$ref: "#/components/schemas/TSIGDriftItem"}
           TSIGResyncResult:
             type: object

@@ -221,14 +221,16 @@ A key is addressed by its PowerDNS key ID or its name. PowerDNS escapes key-name
 
 Errors use the usual DANS error body. In addition to the shared `401`, `403`, and `413`/`429` responses, these routes return:
 
-- `409` while the mode is off, and for the conflicts described below;
+- `409` while the mode is off, when the mode was turned off and on again while the request waited for its locks (`managed TSIG mode was switched during the request; retry`, with nothing sent), and for the conflicts described below;
 - `422` for a request that breaks the rules below (no upstream request is sent);
 - `404` for an unknown key or zone;
 - `502` when PowerDNS rejects a request or answers with an unreadable response;
-- `504` when the outcome of an upstream write is unknown, because the PowerDNS deadline expired or the connection failed after the request was sent;
+- `504` when the outcome of an upstream write is unknown, because the PowerDNS deadline expired or the connection failed after the request was sent, or when DANS cannot confirm whether it stored a change;
 - `503` when a required audit record cannot be written, a read is incomplete, or the TSIG locks are busy. The failing step's upstream write was never sent; only a deletion or resync can have applied earlier steps, which its progress body lists.
 
 A `502` therefore means the failed upstream write was not applied, and a `504` means it may have been. When PowerDNS rejects a write but DANS cannot store the outcome that undoes its records, the response is `504` with `PowerDNS rejected the change, but DANS could not undo its stored change; inspect drift before another change`, because the records no longer match PowerDNS.
+
+When the database connection fails while DANS commits a change, before anything is sent to PowerDNS, DANS cannot tell whether the change was stored. The response is `504` with `DANS could not confirm whether it stored this change; nothing was sent to PowerDNS. Check the current state and TSIG drift before another change`. A commit the database reports as rolled back is a definite `503`.
 
 A PowerDNS rejection is always reported as `PowerDNS returned status N` (as `404`, `409`, `422`, or `502`); DANS does not relay its body, which may echo request content.
 
@@ -305,6 +307,8 @@ Only managed keys can be attached:
 
 `DELETE` on the same path detaches a managed or unmanaged value the same way, with a `dans.zone_transfer_key.detach` intent and one metadata `PUT`, or one metadata `DELETE` when the list becomes empty. It does not require the key to exist, so values naming deleted keys can be cleaned up. Detaching a recorded attachment that PowerDNS no longer lists, or whose zone is gone, only removes the record, audited as the management event `dans.zone_transfer_key.forget`. When nothing changes, both routes return `200` without a write. Both return the resulting list.
 
+Recorded attachments end with their zone. When DANS deletes a zone, through `DELETE /api/v1/servers/{server_id}/zones/{zone_id}` or a deletion retry, it forgets the zone's recorded attachments in the transaction that records the deletion. When DANS creates a zone, it forgets any attachments still recorded under that name. Both wait for a transfer-key change in progress on the zone, and each zone that had attachments gets one `dans.zone_transfer_key.forget` management event with the reason `zone_deleted` or `zone_created` and the number of attachments. A resync therefore never pushes an earlier zone's keys to a new zone with the same name. Rebinding a zone that outlived a failed deletion keeps the attachments recorded since that deletion. DANS does not see a zone deleted or recreated directly in PowerDNS: its attachments stay recorded, show as `missing_upstream` in drift, and a resync restores them to the replacement zone. Detach the key from that zone, or create the zone through DANS, to forget them.
+
 ### Usage and deletion
 
 `GET /tsig-keys/{tsig_key_id}/usage` and `DELETE /tsig-keys/{tsig_key_id}` share one reference scan. It lists the current zones from PowerDNS, then reads each zone's `TSIG-ALLOW-AXFR`, at most 8 reads at a time within the request deadline. A zone count of N costs N + 1 upstream reads, about 401 at the 400-zone capacity target. The scan fails closed: a malformed key or zone list, a failed or malformed zone read, or an expired deadline returns `503` instead of an incomplete answer:
@@ -331,7 +335,7 @@ DELETE /api/v1/dans/servers/localhost/tsig-keys/xfr-key.
 {"detached":[{"id":"a.example.","name":"a.example."}],"id":"xfr-key.","name":"xfr-key","status":"managed"}
 ```
 
-The deletion stops at the first failure and does not retry. Once an upstream write was attempted or a zone was detached, it returns `{error, detached, failed}`: `502` after a definite failure and `504` when the outcome is unknown. After a zone was detached, a step refused before its write is sent also returns this body: `409` for a conflict, and `503` when a zone read or an audit record fails. `detached` lists the zones already detached, and `failed` lists the zone that failed (empty when the key deletion itself failed). After a `409`, `502`, or `503`, the key stays in place. After a `504` with a failed zone, the key stays in place and that zone's detach may or may not have applied; with `failed` empty, the key may or may not have been deleted. Inspect live state before repeating the delete, which continues from there. If a zone starts listing the key while the deletion waits for its locks, it returns `409` with `the key was attached to another zone meanwhile; retry`.
+The deletion stops at the first failure and does not retry. Once an upstream write was attempted or a zone was detached, it returns `{error, detached, failed}`: `502` after a definite failure and `504` when the outcome is unknown. After a zone was detached, a step refused before its write is sent also returns this body: `409` for a conflict, and `503` when a zone read or an audit record fails. `detached` lists the zones already detached, and `failed` lists the zone that failed (empty when the key deletion itself failed). After a `409`, `502`, or `503`, the key stays in place. After a `504` with a failed zone, the key stays in place and that zone's detach may or may not have applied; with `failed` empty, the key may or may not have been deleted. Inspect live state before repeating the delete, which continues from there. If a zone starts listing the key while the deletion waits for its locks, it returns `409` with `the key was attached to another zone meanwhile; retry`. A failure before any progress uses the usual error body. The OpenAPI schema `TSIGKeyDeleteFailed` covers both forms: `error` is always present, and `detached` and `failed` only after progress.
 
 ### Drift and resync
 
@@ -366,7 +370,7 @@ POST /api/v1/dans/servers/localhost/tsig-keys/resync
 {"applied":[{"algorithm":"hmac-sha256","key_id":"xfr-key.","key_name":"xfr-key","kind":"key","status":"missing_upstream","upstream_algorithm":null,"value":null,"zone_id":null,"zone_name":null}],"error":null,"failed":[]}
 ```
 
-With nothing to apply, `applied` is empty. Resync stops at the first failure and does not retry: once a push was attempted, it returns the same body with the failed item in `failed` and a description in `error`, as `502` after a definite failure or `504` when the outcome is unknown. After a push was applied, a later item refused before its push is sent returns the same body, as `409` for a conflict or `503` when its audit record cannot be stored. A failure before any push uses the usual error body. A managed attachment whose zone no longer exists in PowerDNS cannot be restored: resync stops at it with a `409` naming the zone, in the usual error body when it is the first item and otherwise in `failed`. Detach the key from that zone to remove the record.
+With nothing to apply, `applied` is empty. Resync stops at the first failure and does not retry: once a push was attempted, it returns the same body with the failed item in `failed` and a description in `error`, as `502` after a definite failure or `504` when the outcome is unknown. After a push was applied, a later item refused before its push is sent returns the same body, as `409` for a conflict or `503` when its audit record cannot be stored. A failure before any push uses the usual error body. A managed attachment whose zone no longer exists in PowerDNS cannot be restored: resync stops at it with a `409` naming the zone, in the usual error body when it is the first item and otherwise in `failed`. Detach the key from that zone to remove the record. The OpenAPI schema `TSIGResyncFailed` covers every stopped resync: `error` is always present, and `applied` and `failed` only after a push was attempted or applied.
 
 ### Locks
 

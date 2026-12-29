@@ -32,7 +32,10 @@ const (
 	powerDNSServerID    = api.ServerId("localhost")
 )
 
-var errTSIGModeDisabled = httpapi.NewDetailedError(httpapi.KindConflict, database.ErrConflict, "managed TSIG mode is disabled")
+var (
+	errTSIGModeDisabled = httpapi.NewDetailedError(httpapi.KindConflict, database.ErrConflict, "managed TSIG mode is disabled")
+	errTSIGEpochChanged = httpapi.NewDetailedError(httpapi.KindConflict, database.ErrConflict, "managed TSIG mode was switched during the request; retry")
+)
 
 // TSIGStore persists the TSIG mode, managed keys and attachments, and the
 // audit records of TSIG operations.
@@ -297,7 +300,7 @@ func (h *TSIGHandler) putDescription(ctx context.Context, request api.PutTSIGKey
 		return api.ManagedTSIGKey{}, database.ErrInvalid
 	}
 	var item api.ManagedTSIGKey
-	err = h.withManagedLocks(ctx, []database.TSIGLock{database.TSIGKeyLock(h.upstreamID, name)}, func(store TSIGStore, epoch int64) error {
+	err = h.withManagedLocks(ctx, actor, []database.TSIGLock{database.TSIGKeyLock(h.upstreamID, name)}, func(store TSIGStore, epoch int64) error {
 		row, err := store.GetTSIGManagedKey(ctx, actor, h.upstreamID, epoch, name)
 		if err != nil {
 			return err
@@ -348,7 +351,7 @@ func (h *TSIGHandler) createKey(ctx context.Context, request api.CreateDescribed
 	}
 	description := request.Body.Description
 	var created api.TSIGKeyCreated
-	err = h.withManagedLocks(ctx, []database.TSIGLock{database.TSIGKeyLock(h.upstreamID, canonical)}, func(store TSIGStore, epoch int64) error {
+	err = h.withManagedLocks(ctx, actor, []database.TSIGLock{database.TSIGKeyLock(h.upstreamID, canonical)}, func(store TSIGStore, epoch int64) error {
 		if _, err := store.GetTSIGManagedKey(ctx, actor, h.upstreamID, epoch, canonical); err == nil {
 			return httpapi.NewDetailedError(httpapi.KindConflict, database.ErrConflict, "a managed TSIG key with this name exists")
 		} else if !errors.Is(err, database.ErrNotFound) {
@@ -402,7 +405,7 @@ func (h *TSIGHandler) rotate(ctx context.Context, request api.RotateTSIGKeyReque
 		supplied = request.Body.Secret
 	}
 	var rotated api.TSIGKeySecret
-	err = h.withManagedLocks(ctx, []database.TSIGLock{database.TSIGKeyLock(h.upstreamID, name)}, func(store TSIGStore, epoch int64) error {
+	err = h.withManagedLocks(ctx, actor, []database.TSIGLock{database.TSIGKeyLock(h.upstreamID, name)}, func(store TSIGStore, epoch int64) error {
 		previous, err := store.GetTSIGManagedKey(ctx, actor, h.upstreamID, epoch, name)
 		if err != nil {
 			return err
@@ -535,9 +538,11 @@ func (h *TSIGHandler) withLocks(ctx context.Context, locks []database.TSIGLock, 
 
 // withManagedLocks runs a managed change under the shared mode lock and locks.
 // The mode is re-read under the lock, so the change uses the epoch that holds
-// until it finishes and is refused if the mode was turned off after the
-// request's authorization snapshot.
-func (h *TSIGHandler) withManagedLocks(ctx context.Context, locks []database.TSIGLock, fn func(TSIGStore, int64) error) error {
+// until it finishes. It is refused if the mode was turned off after the
+// request's authorization snapshot, or turned off and on again: reads made
+// before locking belong to the snapshot's epoch, and a key of the same name
+// in the new epoch is a different key.
+func (h *TSIGHandler) withManagedLocks(ctx context.Context, actor database.Actor, locks []database.TSIGLock, fn func(TSIGStore, int64) error) error {
 	return h.withLocks(ctx, locks, func(store TSIGStore) error {
 		mode, err := store.GetTSIGMode(ctx)
 		if err != nil {
@@ -545,6 +550,9 @@ func (h *TSIGHandler) withManagedLocks(ctx context.Context, locks []database.TSI
 		}
 		if !mode.On {
 			return errTSIGModeDisabled
+		}
+		if mode.Epoch != actor.TSIGEpoch {
+			return errTSIGEpochChanged
 		}
 		return fn(store, mode.Epoch)
 	})

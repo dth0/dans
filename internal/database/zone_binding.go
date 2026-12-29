@@ -29,15 +29,28 @@ type ZoneBindingPage struct {
 	Next  *page.Key
 }
 
+// bindingSource says why a binding is being ensured, which decides whether
+// it may start a new lifetime after earlier ones and what it inherits.
+type bindingSource int
+
+const (
+	// bindExisting adopts a zone with no binding history.
+	bindExisting bindingSource = iota
+	// bindRebound adopts a zone that outlived its retired binding.
+	bindRebound
+	// bindCreated binds a zone DANS has just created.
+	bindCreated
+)
+
 func (s *Store) BindCreatedZone(ctx context.Context, actor Actor, input ZoneBindingInput) (ZoneBinding, error) {
-	return s.ensureZoneBinding(ctx, actor, input, true)
+	return s.ensureZoneBinding(ctx, actor, input, bindCreated)
 }
 
 func (s *Store) EnsureZoneBinding(ctx context.Context, actor Actor, input ZoneBindingInput) (ZoneBinding, error) {
-	return s.ensureZoneBinding(ctx, actor, input, false)
+	return s.ensureZoneBinding(ctx, actor, input, bindExisting)
 }
 
-func (s *Store) ensureZoneBinding(ctx context.Context, actor Actor, input ZoneBindingInput, allowNewLifetime bool) (ZoneBinding, error) {
+func (s *Store) ensureZoneBinding(ctx context.Context, actor Actor, input ZoneBindingInput, source bindingSource) (ZoneBinding, error) {
 	if err := requireOperator(actor); err != nil {
 		return ZoneBinding{}, err
 	}
@@ -71,7 +84,7 @@ func (s *Store) ensureZoneBinding(ctx context.Context, actor Actor, input ZoneBi
 		}
 		return ZoneBinding{}, ErrConflict
 	}
-	if !allowNewLifetime {
+	if source == bindExisting {
 		history, err := q.ZoneBindingHistoryExists(ctx, ZoneBindingHistoryExistsParams{
 			Upstream: input.Upstream, PowerDNSZoneID: input.PowerDNSZoneID, ZoneName: input.ZoneName,
 		})
@@ -103,6 +116,14 @@ func (s *Store) ensureZoneBinding(ctx context.Context, actor Actor, input ZoneBi
 		"zone_name": input.ZoneName, "generation": generation,
 	}); err != nil {
 		return ZoneBinding{}, err
+	}
+	// A zone DANS just created starts without transfer keys; attachments
+	// recorded under its name belong to an earlier zone, such as one deleted
+	// directly in PowerDNS.
+	if source == bindCreated {
+		if _, err := forgetZoneTransferKeys(ctx, q, actor, input.Upstream, "zone_created", input.ZoneName, input.PowerDNSZoneID); err != nil {
+			return ZoneBinding{}, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return ZoneBinding{}, fmt.Errorf("commit zone binding: %w", err)

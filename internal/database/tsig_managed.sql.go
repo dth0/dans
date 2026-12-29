@@ -43,6 +43,24 @@ func (q *Queries) DeleteTSIGManagedAttachment(ctx context.Context, arg DeleteTSI
 	return i, err
 }
 
+const deleteTSIGManagedAttachmentsForZone = `-- name: DeleteTSIGManagedAttachmentsForZone :execrows
+DELETE FROM tsig_managed_attachments
+WHERE upstream = $1 AND zone_name = $2
+`
+
+type DeleteTSIGManagedAttachmentsForZoneParams struct {
+	Upstream string `db:"upstream"`
+	ZoneName string `db:"zone_name"`
+}
+
+func (q *Queries) DeleteTSIGManagedAttachmentsForZone(ctx context.Context, arg DeleteTSIGManagedAttachmentsForZoneParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteTSIGManagedAttachmentsForZone, arg.Upstream, arg.ZoneName)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteTSIGManagedKey = `-- name: DeleteTSIGManagedKey :one
 DELETE FROM tsig_managed_keys
 WHERE id = $1
@@ -354,6 +372,16 @@ func (q *Queries) LockTSIGMode(ctx context.Context) (LockTSIGModeRow, error) {
 		&i.ChangedAt,
 	)
 	return i, err
+}
+
+const lockTSIGZoneForTransaction = `-- name: LockTSIGZoneForTransaction :exec
+SELECT pg_advisory_xact_lock($1::bigint)
+`
+
+// The same bigint key a TSIG change holds as a session lock for the zone.
+func (q *Queries) LockTSIGZoneForTransaction(ctx context.Context, lockKey int64) error {
+	_, err := q.db.Exec(ctx, lockTSIGZoneForTransaction, lockKey)
+	return err
 }
 
 const setTSIGMode = `-- name: SetTSIGMode :one

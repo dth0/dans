@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/ncode/dans/api"
@@ -23,6 +24,25 @@ const (
 	// MaxTSIGSecret is the longest Base64 TSIG secret DANS stores, in bytes.
 	MaxTSIGSecret = 1024
 )
+
+// ErrCommitUncertain reports a commit whose outcome is unknown: the change may
+// or may not have been stored.
+var ErrCommitUncertain = errors.New("database: commit outcome unknown")
+
+// commitTSIGChange commits tx. PostgreSQL answers a commit it refused with
+// ROLLBACK, which pgx reports as ErrTxCommitRollback, so nothing was stored;
+// any other failure, such as a lost connection, may have come after the
+// commit took effect.
+func commitTSIGChange(ctx context.Context, tx pgx.Tx, what string) error {
+	err := tx.Commit(ctx)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, pgx.ErrTxCommitRollback):
+		return fmt.Errorf("%w: commit %s: %v", ErrAuditUnavailable, what, err)
+	}
+	return fmt.Errorf("%w: commit %s: %v", ErrCommitUncertain, what, err)
+}
 
 // ValidTSIGKeyDescription reports whether a description is 1..1024 UTF-8
 // characters, matching the table constraint, without NUL, which PostgreSQL
@@ -116,8 +136,8 @@ func (s *Store) SwitchTSIGMode(ctx context.Context, actor Actor, on bool) (TSIGM
 	if err := recordManagementAudit(ctx, q, actor, action, TSIGModeTargetKind, "tsig_mode", details); err != nil {
 		return TSIGMode{}, false, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return TSIGMode{}, false, fmt.Errorf("%w: commit TSIG mode switch: %v", ErrAuditUnavailable, err)
+	if err := commitTSIGChange(ctx, tx, "TSIG mode switch"); err != nil {
+		return TSIGMode{}, false, err
 	}
 	return tsigModeFromRow(row.Mode, row.Epoch, row.ChangedByIdentityID, row.ChangedAt), true, nil
 }
@@ -208,8 +228,8 @@ func (s *Store) recordTSIGChange(ctx context.Context, actor Actor, intentInput D
 	if err != nil {
 		return DNSIntent{}, nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return DNSIntent{}, nil, fmt.Errorf("%w: commit TSIG change: %v", ErrAuditUnavailable, err)
+	if err := commitTSIGChange(ctx, tx, "TSIG change"); err != nil {
+		return DNSIntent{}, nil, err
 	}
 	return intent, undo, nil
 }
@@ -291,8 +311,8 @@ func (s *Store) DescribeTSIGManagedKey(ctx context.Context, actor Actor, key Tsi
 		TSIGKeyTarget(updated.Upstream, updated.Name), map[string]any{"name": updated.Name}); err != nil {
 		return TsigManagedKey{}, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return TsigManagedKey{}, fmt.Errorf("%w: commit describe managed TSIG key: %v", ErrAuditUnavailable, err)
+	if err := commitTSIGChange(ctx, tx, "describe managed TSIG key"); err != nil {
+		return TsigManagedKey{}, err
 	}
 	return updated, nil
 }
@@ -427,8 +447,8 @@ func (s *Store) RecordTSIGManagedAttachment(ctx context.Context, actor Actor, ke
 		map[string]any{"tsig_key_id": key.Name}); err != nil {
 		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("%w: commit record managed TSIG attachment: %v", ErrAuditUnavailable, err)
+	if err := commitTSIGChange(ctx, tx, "record managed TSIG attachment"); err != nil {
+		return err
 	}
 	return nil
 }
@@ -461,8 +481,8 @@ func (s *Store) ForgetTSIGManagedAttachment(ctx context.Context, actor Actor, ke
 		map[string]any{"tsig_key_id": key.Name}); err != nil {
 		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("%w: commit forget managed TSIG attachment: %v", ErrAuditUnavailable, err)
+	if err := commitTSIGChange(ctx, tx, "forget managed TSIG attachment"); err != nil {
+		return err
 	}
 	return nil
 }

@@ -89,6 +89,9 @@ func (s *Store) PrepareZoneDeletionByUpstreamZoneID(ctx context.Context, actor A
 		if history {
 			return ZoneDeletionPlan{}, ErrConflict
 		}
+		if _, err := forgetZoneTransferKeys(ctx, q, actor, input.Upstream, "zone_deleted", input.PowerDNSZoneID); err != nil {
+			return ZoneDeletionPlan{}, err
+		}
 		intent, err := createDNSIntentWithQueries(ctx, q, actor, DNSIntentInput{
 			Action: "powerdns.zone.delete", TargetKind: "powerdns_zone",
 			TargetID:      input.Upstream + ":" + input.PowerDNSZoneID,
@@ -146,6 +149,9 @@ func prepareBoundZoneDeletion(ctx context.Context, q *Queries, actor Actor, bind
 	retired, err := q.RetireZoneBinding(ctx, RetireZoneBindingParams{ID: binding.ID, RetiredByIdentityID: actor.IdentityID})
 	if err != nil {
 		return ZoneDeletionPlan{}, fmt.Errorf("retire zone binding: %w", mapStoreError(err))
+	}
+	if _, err := forgetZoneTransferKeys(ctx, q, actor, binding.Upstream, "zone_deleted", binding.ZoneName, binding.PowerDNSZoneID); err != nil {
+		return ZoneDeletionPlan{}, err
 	}
 	if err := recordManagementAudit(ctx, q, actor, "zone_binding.retire", "zone_binding", binding.ID, map[string]any{
 		"upstream": binding.Upstream, "powerdns_zone_id": binding.PowerDNSZoneID,

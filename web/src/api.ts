@@ -72,6 +72,11 @@ export interface RequestOptions {
    * body and an unknown outcome as a 504.
    */
   badGatewayIsDefinite?: boolean;
+  /**
+   * An unknown outcome keeps the details DANS gave with it, such as what to
+   * check before another write.
+   */
+  uncertainDetail?: boolean;
 }
 export async function request<T>(
   path: string,
@@ -134,7 +139,9 @@ export async function request<T>(
       window.dispatchEvent(new Event("console:unauthorized"));
     const failure = new APIError(
       uncertain
-        ? "Outcome unknown. Read the current state before another write. This request was not retried."
+        ? options.uncertainDetail && errors.length
+          ? `Outcome unknown. ${errors.join(" ").replace(/\.?$/, ".")} This request was not retried.`
+          : "Outcome unknown. Read the current state before another write. This request was not retried."
         : detail,
       response.status,
       uncertain,
@@ -268,12 +275,14 @@ export const switchTSIGMode = (on: boolean) =>
   request<TSIGModeSwitch>(tsigModePath + (on ? "/enable" : "/disable"), {
     method: "POST",
   });
-// Managed TSIG changes answer 503 only before any upstream write, 502 when
-// PowerDNS definitely did not apply the failed write, and 504 when its outcome
-// is unknown.
+// Managed TSIG changes answer 503 only when DANS refused before any upstream
+// write, 502 when PowerDNS definitely did not apply the failed write, and 504
+// when the outcome is unknown, including a change DANS cannot confirm it
+// stored.
 const managedChange: RequestOptions = {
   unavailableIsRefusal: true,
   badGatewayIsDefinite: true,
+  uncertainDetail: true,
 };
 export const createTSIGKey = (body: CreateTSIGKey) =>
   request<CreatedTSIGKey>(

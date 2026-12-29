@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,6 +20,14 @@ import (
 )
 
 const otherIdentityID = "00000000-0000-4000-8000-000000000099"
+
+// deref reads an optional list, which is absent when nil.
+func deref[T any](list *[]T) []T {
+	if list == nil {
+		return nil
+	}
+	return *list
+}
 
 const tsigModeBase = "/api/v1/dans/tsig-mode"
 
@@ -210,6 +219,93 @@ func TestTSIGSnapshotModeAndSwitchesCommittedAfterIt(t *testing.T) {
 	}
 }
 
+// A change whose pre-lock reads were made in an earlier epoch is refused even
+// though the mode is on again by the time it locks: the same-named key of the
+// new epoch is a different key.
+func TestTSIGDeleteRefusesWhenTheModeCycledDuringItsScan(t *testing.T) {
+	t.Parallel()
+	h := newTSIGHarness(t, 5*time.Second)
+	h.pdns.addKey("xfr-key", "hmac-sha256", "c2VjcmV0")
+	h.pdns.addZone("a.example.", "xfr-key")
+	h.store.seedKey("xfr-key", "hmac-sha256", "c2VjcmV0", "Old epoch")
+	h.store.seedAttachment("a.example.", "xfr-key")
+	reached, released := make(chan struct{}), make(chan struct{})
+	var hold, open sync.Once
+	release := func() { open.Do(func() { close(released) }) }
+	defer release()
+	h.pdns.set(func(fake *fakePowerDNS) {
+		fake.gate = func(method, path string) {
+			if method != http.MethodGet || path != "/zones" {
+				return
+			}
+			held := false
+			hold.Do(func() { held = true; close(reached) })
+			if held {
+				<-released
+			}
+		}
+	})
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- h.do(http.MethodDelete, "/tsig-keys/xfr-key.", "") }()
+	select {
+	case <-reached:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the deletion never reached its reference scan")
+	}
+	for _, path := range []string{"/disable", "/enable"} {
+		if response := h.switchMode(path); response.Code != http.StatusOK {
+			t.Fatalf("%s = %d", path, response.Code)
+		}
+	}
+	replacement := h.store.seedKey("xfr-key", "hmac-sha256", "bmV3LXNlY3JldA==", "New epoch")
+	h.store.seedAttachment("a.example.", "xfr-key")
+	release()
+	response := <-done
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "switched during the request") {
+		t.Fatalf("status = %d; body=%s", response.Code, response.Body.String())
+	}
+	if writes := h.pdns.writes(); len(writes) != 0 {
+		t.Errorf("writes = %v", writes)
+	}
+	if row, ok := h.store.key("xfr-key"); !ok || row.ID != replacement.ID {
+		t.Errorf("replacement key = %+v, %v", row, ok)
+	}
+	if attached := h.store.attached(); !slices.Equal(attached, []string{"a.example./xfr-key."}) {
+		t.Errorf("attachments = %v", attached)
+	}
+	if intents, _, _ := h.store.snapshot(); len(intents) != 0 {
+		t.Errorf("intents = %v", intents)
+	}
+}
+
+// Every managed change compares the locked epoch with its snapshot's.
+func TestTSIGChangesRefuseASnapshotFromAnEarlierEpoch(t *testing.T) {
+	t.Parallel()
+	for _, operation := range tsigOperations {
+		if operation.method == http.MethodGet {
+			continue
+		}
+		t.Run(operation.name, func(t *testing.T) {
+			t.Parallel()
+			h := newTSIGHarness(t, time.Second)
+			h.pdns.addKey("xfr-key", "hmac-sha256", "c2VjcmV0")
+			h.pdns.addZone("a.example.", "xfr-key")
+			h.store.set(func(store *tsigStoreStub) { store.mode.Epoch = 2 })
+			h.store.seedKey("xfr-key", "hmac-sha256", "c2VjcmV0", "New epoch")
+			h.store.seedAttachment("a.example.", "xfr-key")
+			response := h.sendWithSnapshot(operatorRequest(operation.method, tsigBase+operation.path, requestBody(operation.body)), true, 1)
+			if response.Code < 400 {
+				t.Fatalf("status = %d; body=%s", response.Code, response.Body.String())
+			}
+			if writes := h.pdns.writes(); len(writes) != 0 {
+				t.Errorf("writes = %v", writes)
+			}
+			if intents, _, _ := h.store.snapshot(); len(intents) != 0 {
+				t.Errorf("intents = %v", intents)
+			}
+		})
+	}
+}
 func TestTSIGListMergesManagedAndUnmanagedKeys(t *testing.T) {
 	t.Parallel()
 	h := newTSIGHarness(t, time.Second)
@@ -557,6 +653,87 @@ func TestTSIGCreateFailsClosedWhenIntentCannotBeRetained(t *testing.T) {
 	}
 }
 
+// A commit DANS cannot confirm may have stored the change, so it is reported
+// as an unknown outcome rather than a refusal, and nothing is sent upstream.
+func TestTSIGChangesReportUncertainCommitsAsUnknown(t *testing.T) {
+	t.Parallel()
+	uncertain := fmt.Errorf("%w: commit TSIG change: connection lost", database.ErrCommitUncertain)
+	for _, tt := range []struct{ name, method, path, body string }{
+		{"create", http.MethodPost, "/tsig-keys", `{"name":"new-key","description":"New"}`},
+		{"rotate", http.MethodPost, "/tsig-keys/xfr-key/rotate", `{}`},
+		{"attach", http.MethodPut, "/zones/a.example./transfer-keys/xfr-key", ""},
+		{"delete", http.MethodDelete, "/tsig-keys/xfr-key", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newTSIGHarness(t, time.Second)
+			h.pdns.addKey("xfr-key", "hmac-sha256", "c2VjcmV0")
+			h.store.seedKey("xfr-key", "hmac-sha256", "c2VjcmV0", "Managed")
+			h.pdns.addZone("a.example.")
+			h.store.set(func(store *tsigStoreStub) { store.intentErr = uncertain })
+			response := h.do(tt.method, tt.path, tt.body)
+			if response.Code != http.StatusGatewayTimeout || !strings.Contains(response.Body.String(), "could not confirm whether it stored this change") {
+				t.Fatalf("status = %d; body=%s", response.Code, response.Body.String())
+			}
+			if writes := h.pdns.writes(); len(writes) != 0 {
+				t.Errorf("writes = %v", writes)
+			}
+		})
+	}
+	t.Run("mode switch", func(t *testing.T) {
+		t.Parallel()
+		h := newTSIGHarness(t, time.Second)
+		h.store.set(func(store *tsigStoreStub) { store.switchErr = fmt.Errorf("%w: commit TSIG mode switch: connection lost", database.ErrCommitUncertain) })
+		if response := h.switchMode("/disable"); response.Code != http.StatusGatewayTimeout {
+			t.Fatalf("status = %d; body=%s", response.Code, response.Body.String())
+		}
+	})
+}
+
+// A multi-step change that cannot confirm the commit of its next step's record
+// stops with that step's outcome unknown.
+func TestTSIGProgressReportsUncertainCommitsAsUnknown(t *testing.T) {
+	t.Parallel()
+	uncertain := fmt.Errorf("%w: commit TSIG change: connection lost", database.ErrCommitUncertain)
+	afterFirstWrite := func(h *tsigHarness) {
+		var once sync.Once
+		h.pdns.set(func(fake *fakePowerDNS) {
+			fake.afterServe = func(method, _ string) {
+				if method != http.MethodGet {
+					once.Do(func() { h.store.set(func(store *tsigStoreStub) { store.intentErr = uncertain }) })
+				}
+			}
+		})
+	}
+	t.Run("delete", func(t *testing.T) {
+		t.Parallel()
+		h := newTSIGHarness(t, time.Second)
+		h.pdns.addKey("xfr-key", "hmac-sha256", "c2VjcmV0")
+		h.store.seedKey("xfr-key", "hmac-sha256", "c2VjcmV0", "Retiring")
+		h.pdns.addZone("a.example.", "xfr-key")
+		h.pdns.addZone("b.example.", "xfr-key")
+		afterFirstWrite(h)
+		failure := decodeTSIGResponse[api.TSIGKeyDeleteFailed](t, h.do(http.MethodDelete, "/tsig-keys/xfr-key", ""), http.StatusGatewayTimeout)
+		if len(deref(failure.Detached)) != 1 || len(deref(failure.Failed)) != 1 || deref(failure.Failed)[0].Id != "b.example." || !strings.Contains(failure.Error, "could not confirm") {
+			t.Errorf("failure = %+v", failure)
+		}
+		if writes := h.pdns.writes(); len(writes) != 1 {
+			t.Errorf("writes = %v", writes)
+		}
+	})
+	t.Run("resync", func(t *testing.T) {
+		t.Parallel()
+		h := driftHarness(t)
+		afterFirstWrite(h)
+		result := decodeTSIGResponse[api.TSIGResyncResult](t, h.do(http.MethodPost, "/tsig-keys/resync", ""), http.StatusGatewayTimeout)
+		if len(result.Applied) != 1 || len(result.Failed) != 1 || !strings.Contains(nullableValue[api.NullableString](t, result.Error), "could not confirm") {
+			t.Errorf("result = %+v", result)
+		}
+		if writes := h.pdns.writes(); len(writes) != 1 {
+			t.Errorf("writes = %v", writes)
+		}
+	})
+}
 func TestTSIGCreateReturnsSecretWhenOutcomeTransactionFails(t *testing.T) {
 	t.Parallel()
 	h := newTSIGHarness(t, time.Second)
@@ -1099,7 +1276,7 @@ func TestTSIGDeleteStopsAtFirstFailureAndReportsDetachedZones(t *testing.T) {
 			h.pdns.set(tt.apply)
 			failure := decodeTSIGResponse[api.TSIGKeyDeleteFailed](t, h.do(http.MethodDelete, "/tsig-keys/xfr-key", ""), tt.status)
 			if tt.status == http.StatusBadGateway {
-				if len(failure.Detached) != 1 || failure.Detached[0].Id != "a.example." || len(failure.Failed) != 1 || failure.Failed[0].Id != "b.example." || failure.Error == "" {
+				if len(deref(failure.Detached)) != 1 || deref(failure.Detached)[0].Id != "a.example." || len(deref(failure.Failed)) != 1 || deref(failure.Failed)[0].Id != "b.example." || failure.Error == "" {
 					t.Errorf("failure = %+v", failure)
 				}
 				if !h.pdns.hasKey("xfr-key") || !slices.Equal(h.pdns.transferValues("b.example."), []string{"xfr-key"}) {
@@ -1111,7 +1288,7 @@ func TestTSIGDeleteStopsAtFirstFailureAndReportsDetachedZones(t *testing.T) {
 				if writes := h.pdns.writes(); len(writes) != 2 {
 					t.Errorf("writes = %v, want two detaches and no retry", writes)
 				}
-			} else if len(failure.Detached) != 2 || len(failure.Failed) != 0 {
+			} else if len(deref(failure.Detached)) != 2 || len(deref(failure.Failed)) != 0 {
 				t.Errorf("failure = %+v", failure)
 			}
 			if h.pdns.transferValues("a.example.") != nil {
@@ -1163,10 +1340,10 @@ func TestTSIGDeleteRefusedAfterPartialProgressReportsUnavailable(t *testing.T) {
 			tt.fail(h)
 			failure := decodeTSIGResponse[api.TSIGKeyDeleteFailed](t, h.do(http.MethodDelete, "/tsig-keys/xfr-key", ""), http.StatusServiceUnavailable)
 			var failed []string
-			for _, zone := range failure.Failed {
+			for _, zone := range deref(failure.Failed) {
 				failed = append(failed, zone.Id)
 			}
-			if len(failure.Detached) == 0 || failure.Detached[0].Id != "a.example." || !slices.Equal(failed, tt.failed) || failure.Error == "" {
+			if len(deref(failure.Detached)) == 0 || deref(failure.Detached)[0].Id != "a.example." || !slices.Equal(failed, tt.failed) || failure.Error == "" {
 				t.Errorf("failure = %+v", failure)
 			}
 			if writes := h.pdns.writes(); len(writes) != tt.writes || !h.pdns.hasKey("xfr-key") {

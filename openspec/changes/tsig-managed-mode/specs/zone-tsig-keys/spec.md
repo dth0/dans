@@ -90,7 +90,7 @@ While the mode is on, DANS SHALL create a key from a valid DNS key name, an algo
 - **THEN** DANS returns `409 Conflict` and changes nothing
 
 ### Requirement: Managed changes are pushed once
-While the mode is on, DANS SHALL apply each managed change to PowerDNS with audited upstream requests and MUST NOT retry them. After a definite upstream failure, DANS MUST undo the stored change. After an unknown outcome, DANS MUST keep the stored change and report the difference as drift.
+While the mode is on, DANS SHALL apply each managed change to PowerDNS with audited upstream requests and MUST NOT retry them. After a definite upstream failure, DANS MUST undo the stored change. After an unknown outcome, DANS MUST keep the stored change and report the difference as drift. When DANS cannot confirm whether it stored a change, it MUST send nothing to PowerDNS and report the outcome as unknown with `504 Gateway Timeout`, not as a definite failure.
 
 #### Scenario: Upstream rejects a push
 - **WHEN** PowerDNS returns a definite failure for a managed change
@@ -103,6 +103,10 @@ While the mode is on, DANS SHALL apply each managed change to PowerDNS with audi
 #### Scenario: Undo cannot be stored
 - **WHEN** PowerDNS rejects a managed change and DANS cannot store the outcome that undoes the stored change
 - **THEN** DANS reports the outcome as unknown with `504 Gateway Timeout`, not as a definite failure, and tells the operator to inspect drift
+
+#### Scenario: Storing a change is unconfirmed
+- **WHEN** the database connection fails while DANS commits a managed change, before any upstream request
+- **THEN** DANS returns `504 Gateway Timeout` stating that nothing was sent to PowerDNS and that the operator should check the current state and drift, and sends no upstream request
 
 ### Requirement: Describe a managed key
 While the mode is on, DANS SHALL let operators change a managed key's description without sending an upstream request. Describing an unmanaged key MUST be refused with `404 Not Found`.
@@ -160,7 +164,7 @@ While the mode is on, DANS SHALL let operators detach unmanaged `TSIG-ALLOW-AXFR
 - **THEN** DANS sends one audited upstream deletion and stores no record of the key
 
 ### Requirement: Deleting a managed key detaches it first
-While the mode is on, deleting a managed key SHALL detach it from every zone whose `TSIG-ALLOW-AXFR` lists it, one audited write per zone, and then delete it upstream and remove its records. DANS MUST stop at the first failure, report which zones were detached, keep the key, and not retry. The failure's status MUST say whether its write was sent.
+While the mode is on, deleting a managed key SHALL detach it from every zone whose `TSIG-ALLOW-AXFR` lists it, one audited write per zone, and then delete it upstream and remove its records. DANS MUST stop at the first failure, report which zones were detached, keep the key, and not retry. The failure's status MUST say whether its write was sent. A failure before any progress MUST be reported with only the error.
 
 #### Scenario: Delete a key attached to two zones
 - **WHEN** an operator deletes a managed key attached to two zones and every write succeeds
@@ -198,7 +202,7 @@ While the mode is on, DANS SHALL compare its managed records with live PowerDNS 
 - **THEN** DANS returns `503 Service Unavailable` and no drift report
 
 ### Requirement: Explicit resync
-While the mode is on, DANS SHALL let operators resync all managed state or one zone. Resync MUST push only what differs from the managed records, one audited upstream request each, and MUST NOT remove or change unmanaged keys or values. It MUST stop at the first failure, report what was applied, and not retry. The failure's status MUST keep its meaning as for a delete. DANS MUST NOT resync automatically.
+While the mode is on, DANS SHALL let operators resync all managed state or one zone. Resync MUST push only what differs from the managed records, one audited upstream request each, and MUST NOT remove or change unmanaged keys or values. It MUST stop at the first failure, report what was applied, and not retry. The failure's status MUST keep its meaning as for a delete, and a failure before any push MUST be reported with only the error. DANS MUST NOT resync automatically.
 
 #### Scenario: Restore a removed attachment
 - **WHEN** an operator resyncs a zone whose managed attachment was removed directly in PowerDNS
@@ -238,6 +242,39 @@ DANS SHALL serialize mode switches with managed TSIG changes across every API in
 #### Scenario: Disable during a create
 - **WHEN** an operator turns the mode off while another operator's managed create is in progress
 - **THEN** the create completes under the on mode and the switch commits after it
+
+### Requirement: Changes refuse a mode switched during the request
+A managed TSIG change that takes its locks after the mode was turned off, or turned off and on again, since its authorization snapshot MUST be refused with `409 Conflict` and MUST NOT send an upstream request.
+
+#### Scenario: Mode cycled during a delete
+- **WHEN** an operator's key delete is reading zones while another operator turns the mode off and on again and creates a key with the same name
+- **THEN** the delete returns `409 Conflict`, sends no upstream write, and the new key and its attachments are unchanged
+
+### Requirement: Transfer-key attachments end with their zone
+DANS SHALL forget a zone's recorded attachments when it deletes the zone, in the same transaction that records the deletion, and when it creates a zone, for attachments still recorded under that name. Forgetting MUST wait for a DANS transfer-key change in progress on the zone and MUST be audited as a management change.
+
+#### Scenario: Delete and recreate a zone through DANS
+- **WHEN** an operator deletes a zone with a managed attachment through DANS, creates a zone with the same name, and resyncs all managed state
+- **THEN** the new zone lists no transfer key, the resync sends no write for it, and drift is clean
+
+#### Scenario: Zone deleted outside DANS, created through DANS
+- **WHEN** a zone with a managed attachment is deleted directly in PowerDNS and then created through DANS
+- **THEN** DANS forgets the attachment when it creates the zone, and a resync does not push it
+
+#### Scenario: Deletion during a transfer-key change
+- **WHEN** DANS deletes a zone while a DANS transfer-key change on that zone is in progress
+- **THEN** the deletion waits for the change, or fails without retiring the zone when the database lock wait ends
+
+#### Scenario: Rebind a zone that outlived its deletion
+- **WHEN** a zone deletion fails, an operator attaches a key to the zone that still exists, and the zone is rebound
+- **THEN** DANS keeps that attachment
+
+### Requirement: Zones changed outside DANS keep their attachments
+DANS MUST describe zones deleted or recreated directly in PowerDNS as unseen by DANS: their attachments stay recorded until a detach or a zone creation through DANS.
+
+#### Scenario: Zone recreated outside DANS
+- **WHEN** a zone with a managed attachment is deleted and recreated directly in PowerDNS
+- **THEN** drift reports the attachment as missing upstream, and a resync restores it to the new zone
 
 ## MODIFIED Requirements
 

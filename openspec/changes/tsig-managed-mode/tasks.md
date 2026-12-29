@@ -72,6 +72,14 @@
 
 - [x] 12.1 Run `go test ./...`, `go test -race ./...`, `make generate-check`, `make frontend-test`, `make benchmark-check`, the footprint and ready-idle checks, `make integration`, and `openspec validate tsig-managed-mode --strict`; verify everything passes and record results and any footprint change in `verification.md`.
 
+## 13. Maintainer review (PR #22)
+
+- [x] 13.1 Forget a zone's attachments when DANS deletes it (bound, unbound, and retried deletions) and when DANS creates a zone, under the zone's TSIG lock taken for the transaction, auditing `dans.zone_transfer_key.forget`; verify with PostgreSQL tests for each path, a rebind that keeps attachments, a deletion that times out while a transfer-key change holds the zone, and an application test that attaches, deletes, recreates, and resyncs with no write and clean drift.
+- [x] 13.2 Refuse a managed change whose mode epoch changed after its snapshot, once it holds the mode lock; verify with a handler test that cycles the mode during a delete's zone scan and a table test over every changing operation.
+- [x] 13.3 Report a commit DANS cannot confirm as `504` before any upstream request, keeping a reported rollback as `503`; verify with a classification unit test and handler tests for create, rotate, attach, delete, mode switch, and inside delete and resync progress, plus a console test for the message.
+- [x] 13.4 Make the progress fields of `TSIGKeyDeleteFailed` and the new `TSIGResyncFailed` optional and use them for every `409`, `502`, `503`, and `504` of delete and both resyncs; verify with a contract test validating real handler responses against the embedded OpenAPI document.
+- [x] 13.5 Update `docs/api.md` and rerun the final verification; record results in `verification.md`.
+
 ## Workflow follow-up
 
 - Archive the change after the project's review requirements are satisfied.

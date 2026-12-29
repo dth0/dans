@@ -41,7 +41,7 @@ Alternatives considered:
 
 - **Enable** is refused with `403` unless the handling instance's configuration sets `feature_mode_allowed: true` (default `false`). In one transaction, it sets `mode = on`, increments `epoch`, and deletes every key and attachment row from earlier epochs.
 - **Disable** is always allowed. It sets `mode = off` and keeps the rows, which are ignored until the next enable clears them.
-- **Locks:** both operations take a mode lock that every managed TSIG change also takes, in shared form, before its key and zone locks. A switch therefore waits for in-flight managed changes and blocks new ones.
+- **Locks:** both operations take a mode lock that every managed TSIG change also takes, in shared form, before its key and zone locks. A switch therefore waits for in-flight managed changes and blocks new ones. Once a change holds the mode lock, it compares the mode with its request's snapshot and returns `409` when the mode is off or its epoch changed, so a change that read zones or keys before an off-and-on cycle never writes them into the new epoch.
 - **The gate only blocks turning on.** An instance with the gate off still follows a mode that is already on, so instances never disagree. The operations docs state that the gate should be set the same on every instance.
 - **One gate for every feature mode.** `feature_mode_allowed` (`DANS_FEATURE_MODE_ALLOWED`, `--feature-mode-allowed`) allows turning on any feature mode, and managed TSIG mode is the first. Later modes read the same setting instead of adding one variable each. The trade-off is that a deployment allowing one mode allows them all, and each mode still needs an operator's explicit, audited enable.
 
@@ -81,6 +81,7 @@ Each managed operation takes its locks, writes its rows, records an intent, send
 | delete | delete key and its attachments | detach from every attached zone, then `DELETE /tsigkeys/{id}` |
 
 - **Ordering.** Rows commit with the intent, before the upstream request. A definite failure removes or reverts the row in the outcome transaction. An unknown outcome keeps the row, so the database still holds the operator's intended state. Drift then shows any difference, and resync fixes it on request. Nothing is retried.
+- **Uncertain commits.** A commit that the database reports as rolled back is a definite `503`. Any other commit error (for example a connection lost during `COMMIT`) leaves DANS unable to tell whether the rows and intent were stored, so the change stops before the upstream request and returns `504`, telling the operator to check the current state and drift.
 - **Secret generation.** DANS generates secrets itself (32 random bytes for SHA-256, 48 for SHA-384, 64 for SHA-512, Base64 encoded) so the database holds the secret before the upstream call.
 - **Attach and detach** keep the merge rule from the previous change: values DANS does not manage are preserved.
 - **Delete** sends one audited metadata write per attached zone, then the key deletion. It stops at the first failure and reports which zones were detached.
@@ -104,13 +105,22 @@ Alternative considered: stripping `master_tsig_key_ids` from zone creation. This
 
 Alternative considered: making resync remove unmanaged items. This was rejected because, with the mode starting empty, it would break transfers that secondaries already rely on.
 
+A stopped delete or resync returns `TSIGKeyDeleteFailed` or `TSIGResyncFailed` for `409`, `502`, `503`, and `504`. `error` is always present. The progress fields (`detached` and `failed`, or `applied` and `failed`) appear only once a write was attempted or applied, so early refusals keep the usual error body and still match the contract.
+
 ### D8. Unmanaged keys while on
 Keys and values already in PowerDNS when the mode turns on appear as `unmanaged` in lists and drift. Because PowerDNS writes are blocked, the DANS delete and detach routes accept unmanaged keys and values, with the same audit and lock rules and no row changes. DANS does not offer to adopt them.
 
 ### D9. Audit and secret hygiene
 New actions: `dans.tsig_mode.enable`, `dans.tsig_mode.disable`, `dans.tsig_key.rotate`, `dans.tsig_key.resync`, `dans.zone_transfer_key.resync`, `dans.zone_transfer_key.record`, `dans.zone_transfer_key.forget`, and `dans.powerdns_tsig_write.rejected`. `record` and `forget` are management events for an attachment DANS starts or stops recording without an upstream write, because PowerDNS already lists the key or no longer does. Existing `dans.*` actions keep their names. No audit record, log line, or digest contains a secret. Create and rotate digests cover `{name, algorithm, description, secret_supplied}`.
 
-### D10. Documentation
+### D10. Attachments end with their zone
+Attachments are keyed by zone name, and a zone deleted and created again under the same name is a different zone. Zone deletion through DANS (bound, unbound, and retried) forgets the zone's attachments, in every epoch, in the transaction that retires the binding or records the deletion intent. Zone creation through DANS forgets attachments still recorded under the new zone's name, which covers a zone deleted directly in PowerDNS. Both take the zone's TSIG lock as a transaction-scoped advisory lock on the same key the session locks use, so they wait for a transfer-key change in progress, and they record `dans.zone_transfer_key.forget` with the reason and count. Rebinding a zone that outlived a failed deletion keeps its attachments, because the zone still exists.
+
+Alternatives considered:
+- **Keying attachments by zone binding.** Unbound zones and zones created outside DANS have no binding, so they could not be attached.
+- **Clearing attachments when a resync finds the zone empty.** A resync cannot tell a recreated zone from one whose metadata was removed directly, which is the drift resync exists to repair.
+
+### D11. Documentation
 - `CONTEXT.md`: redefine **TSIG key** (stored by DANS in managed mode), and add **TSIG mode**, **Managed key**, and **Unmanaged key**.
 - A new ADR-0015 records plaintext secret storage and the reversal of the previous design's D1. It references ADR-0006 for no-replay and ADR-0014 for the added mode lock.
 - The runbooks state that backups hold live TSIG secrets while the mode is on, and describe drift handling and resync.
@@ -126,6 +136,7 @@ New actions: `dans.tsig_mode.enable`, `dans.tsig_mode.disable`, `dans.tsig_key.r
 - [Rotation breaks secondaries until they are updated] → The CLI requires `--confirm`, and the console warns before rotating.
 - [Delete with many attached zones makes many upstream writes and can stop partway] → Each write is audited, the result lists which zones were detached, and repeating the delete continues from there.
 - [Instances with different gate values] → The gate only affects `enable` on the instance that handles it, and the docs ask for the same value everywhere.
+- [A zone deleted and recreated directly in PowerDNS keeps its recorded attachments, and a resync pushes them to the new zone] → Documented as a limitation. DANS cannot see the change; detaching the key or creating the zone through DANS forgets them.
 
 ## Migration Plan
 

@@ -1,0 +1,215 @@
+//go:build integration
+
+package database
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestStoreZoneLifetimeForgetsTransferKeys(t *testing.T) {
+	t.Parallel()
+	conn, _, _ := newTestSchema(t)
+	if err := Migrate(t.Context(), conn); err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(conn)
+	operator := insertTestOperator(t, conn, "621")
+	mode, _, err := store.SwitchTSIGMode(t.Context(), operator, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _, _, err := store.CreateTSIGManagedKey(t.Context(), operator, tsigTestKey(mode.Epoch, "xfr.example."), tsigTestIntent("dans.tsig_key.create", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	attach := func(zone string) {
+		t.Helper()
+		if err := store.RecordTSIGManagedAttachment(t.Context(), operator, key, zone); err != nil {
+			t.Fatalf("RecordTSIGManagedAttachment(%s) error = %v", zone, err)
+		}
+	}
+	attached := func() string {
+		t.Helper()
+		rows, err := store.ListTSIGManagedAttachments(t.Context(), operator, "primary", mode.Epoch, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var zones []string
+		for _, row := range rows {
+			zones = append(zones, row.ZoneName)
+		}
+		return strings.Join(zones, ",")
+	}
+	forgotten := func(zone string) string {
+		t.Helper()
+		var reasons []string
+		rows, err := conn.Query(t.Context(), `
+			SELECT details->>'reason' || ':' || (details->>'attachment_count')
+			FROM audit_events
+			WHERE action = 'dans.zone_transfer_key.forget' AND target_kind = 'powerdns_zone' AND target_id = $1
+			ORDER BY occurred_at, id`, "primary:"+zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var reason string
+			if err := rows.Scan(&reason); err != nil {
+				t.Fatal(err)
+			}
+			reasons = append(reasons, reason)
+		}
+		return strings.Join(reasons, ",")
+	}
+	deletion := func(digest byte) ZoneDeletionByUpstreamInput {
+		return ZoneDeletionByUpstreamInput{
+			Upstream: "primary", RequestDigest: bytes.Repeat([]byte{digest}, 32), Deadline: time.Now().Add(time.Minute),
+		}
+	}
+	attach("kept.lifetime.test.")
+
+	// A zone DANS deletes takes its attachments with it.
+	bound, err := store.BindCreatedZone(t.Context(), operator, ZoneBindingInput{
+		Upstream: "primary", PowerDNSZoneID: "bound.lifetime.test.", ZoneName: "bound.lifetime.test.",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	attach("bound.lifetime.test.")
+	plan, err := store.PrepareZoneDeletion(t.Context(), operator, ZoneDeletionInput{
+		BindingID: bound.ID, RequestDigest: bytes.Repeat([]byte{0x21}, 32), Deadline: time.Now().Add(time.Minute),
+	})
+	if err != nil {
+		t.Fatalf("PrepareZoneDeletion() error = %v", err)
+	}
+	if got := attached(); got != "kept.lifetime.test." {
+		t.Errorf("attachments after the bound deletion = %q", got)
+	}
+	if got := forgotten("bound.lifetime.test."); got != "zone_deleted:1" {
+		t.Errorf("bound deletion forget audits = %q", got)
+	}
+
+	// A retry deletes the zone again, so an attachment recorded while the
+	// zone outlived the failed attempt goes too.
+	code := 500
+	if _, err := store.RecordZoneDeletionOutcome(t.Context(), plan, ZoneDeletionOutcomeInput{
+		Result: ZoneDeletionFailed, ResponseClass: "server_error", ResponseCode: &code,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	attach("bound.lifetime.test.")
+	retry, err := store.PrepareZoneDeletionRetry(t.Context(), operator, ZoneDeletionInput{
+		BindingID: bound.ID, RequestDigest: bytes.Repeat([]byte{0x22}, 32), Deadline: time.Now().Add(time.Minute),
+	})
+	if err != nil {
+		t.Fatalf("PrepareZoneDeletionRetry() error = %v", err)
+	}
+	if got := attached(); got != "kept.lifetime.test." {
+		t.Errorf("attachments after the retry = %q", got)
+	}
+
+	// Rebinding adopts the zone that survived, keeping what it carries now.
+	if _, err := store.RecordZoneDeletionOutcome(t.Context(), retry, ZoneDeletionOutcomeInput{
+		Result: ZoneDeletionFailed, ResponseClass: "server_error", ResponseCode: &code,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	attach("bound.lifetime.test.")
+	if _, err := store.RebindZoneBinding(t.Context(), operator, bound.ID, ZoneBindingInput{
+		Upstream: "primary", PowerDNSZoneID: "bound.lifetime.test.", ZoneName: "bound.lifetime.test.",
+	}); err != nil {
+		t.Fatalf("RebindZoneBinding() error = %v", err)
+	}
+	if got := attached(); got != "bound.lifetime.test.,kept.lifetime.test." {
+		t.Errorf("attachments after the rebind = %q", got)
+	}
+	if got := forgotten("bound.lifetime.test."); got != "zone_deleted:1,zone_deleted:1" {
+		t.Errorf("bound zone forget audits = %q", got)
+	}
+
+	// An unbound zone, named by an ID in another spelling, loses its
+	// attachments too.
+	attach("unbound.lifetime.test.")
+	input := deletion(0x23)
+	input.PowerDNSZoneID = "Unbound.Lifetime.Test."
+	if _, err := store.PrepareZoneDeletionByUpstreamZoneID(t.Context(), operator, input); err != nil {
+		t.Fatalf("PrepareZoneDeletionByUpstreamZoneID(unbound) error = %v", err)
+	}
+	if got := attached(); got != "bound.lifetime.test.,kept.lifetime.test." {
+		t.Errorf("attachments after the unbound deletion = %q", got)
+	}
+	if got := forgotten("unbound.lifetime.test."); got != "zone_deleted:1" {
+		t.Errorf("unbound deletion forget audits = %q", got)
+	}
+
+	// A zone deleted outside DANS leaves attachments behind; a zone DANS
+	// creates under that name starts without them.
+	attach("recreated.lifetime.test.")
+	if _, err := store.BindCreatedZone(t.Context(), operator, ZoneBindingInput{
+		Upstream: "primary", PowerDNSZoneID: "recreated.lifetime.test.", ZoneName: "Recreated.Lifetime.Test.",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := attached(); got != "bound.lifetime.test.,kept.lifetime.test." {
+		t.Errorf("attachments after the recreation = %q", got)
+	}
+	if got := forgotten("recreated.lifetime.test."); got != "zone_created:1" {
+		t.Errorf("recreation forget audits = %q", got)
+	}
+
+	// Ensuring a binding that exists already, or deleting a zone without
+	// attachments, records no forget events.
+	if _, err := store.BindCreatedZone(t.Context(), operator, ZoneBindingInput{
+		Upstream: "primary", PowerDNSZoneID: "recreated.lifetime.test.", ZoneName: "recreated.lifetime.test.",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	input = deletion(0x24)
+	input.PowerDNSZoneID = "empty.lifetime.test."
+	if _, err := store.PrepareZoneDeletionByUpstreamZoneID(t.Context(), operator, input); err != nil {
+		t.Fatal(err)
+	}
+	if got := forgotten("recreated.lifetime.test.") + "|" + forgotten("empty.lifetime.test."); got != "zone_created:1|" {
+		t.Errorf("forget audits = %q", got)
+	}
+}
+
+func TestStoreZoneDeletionWaitsForTransferKeyChanges(t *testing.T) {
+	t.Parallel()
+	conn, schema, dsn := newTestSchema(t)
+	if err := Migrate(t.Context(), conn); err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(newTSIGLockPool(t, schema, dsn, "100ms"))
+	operator := insertTestOperator(t, conn, "622")
+	binding, err := store.BindCreatedZone(t.Context(), operator, ZoneBindingInput{
+		Upstream: "primary", PowerDNSZoneID: "locked.lifetime.test.", ZoneName: "locked.lifetime.test.",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := NewStore(newTSIGLockPool(t, schema, dsn, "5s"))
+	err = holder.WithTSIGLocks(t.Context(), []TSIGLock{TSIGZoneLock("primary", "locked.lifetime.test.")}, func(*Store) error {
+		_, err := store.PrepareZoneDeletion(t.Context(), operator, ZoneDeletionInput{
+			BindingID: binding.ID, RequestDigest: bytes.Repeat([]byte{0x25}, 32), Deadline: time.Now().Add(time.Minute),
+		})
+		if err == nil || !strings.Contains(err.Error(), "lock zone transfer keys") {
+			t.Errorf("PrepareZoneDeletion() during a transfer-key change error = %v, want a lock timeout", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if active, err := store.GetZoneBinding(t.Context(), operator, binding.ID); err != nil || active.RetiredAt.Valid {
+		t.Fatalf("binding after the timed-out deletion = %+v, %v, want still active", active, err)
+	}
+	if _, err := store.PrepareZoneDeletion(t.Context(), operator, ZoneDeletionInput{
+		BindingID: binding.ID, RequestDigest: bytes.Repeat([]byte{0x26}, 32), Deadline: time.Now().Add(time.Minute),
+	}); err != nil {
+		t.Fatalf("PrepareZoneDeletion() after the change error = %v", err)
+	}
+}

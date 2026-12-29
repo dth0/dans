@@ -189,7 +189,7 @@ func newTSIGKeysCommand(options Options) *cobra.Command {
 			if err != nil {
 				return transportFailure("resync TSIG keys", err)
 			}
-			return emitResync(cmd, config, "resync TSIG keys", response, response.JSON200, map[int]*api.TSIGResyncResult{
+			return emitResync(cmd, config, "resync TSIG keys", response, response.JSON200, map[int]*api.TSIGResyncFailed{
 				http.StatusConflict: response.JSON409, http.StatusBadGateway: response.JSON502,
 				http.StatusServiceUnavailable: response.JSON503, http.StatusGatewayTimeout: response.JSON504,
 			})
@@ -305,7 +305,7 @@ func runTSIGKeyCommand(cmd *cobra.Command, options Options, key, operation strin
 		}[response.StatusCode()]
 		if failure != nil && failure.Detached != nil && failure.Failed != nil {
 			return runtimeFailure(fmt.Errorf("delete TSIG key: %s; detached zones: %s; failed zones: %s; %s",
-				failure.Error, tsigZoneList(failure.Detached), tsigZoneList(failure.Failed), tsigDeleteOutcome(response.StatusCode(), failure.Failed)))
+				failure.Error, tsigZoneList(*failure.Detached), tsigZoneList(*failure.Failed), tsigDeleteOutcome(response.StatusCode(), *failure.Failed)))
 		}
 		return emitExpected(cmd, config, "delete TSIG key", response, http.StatusOK, response.JSON200)
 	default:
@@ -339,9 +339,9 @@ func tsigZoneList(zones []api.TSIGZoneReference) string {
 
 // emitResync prints the result of a full or partial resync; a partial one,
 // given by status, also fails the command.
-func emitResync(cmd *cobra.Command, config Config, operation string, response apiResponse, ok *api.TSIGResyncResult, partials map[int]*api.TSIGResyncResult) error {
+func emitResync(cmd *cobra.Command, config Config, operation string, response apiResponse, ok *api.TSIGResyncResult, partials map[int]*api.TSIGResyncFailed) error {
 	partial := partials[response.StatusCode()]
-	// Errors before any push use the usual body, which has no applied list.
+	// Errors before any push carry no applied list.
 	if partial == nil || partial.Applied == nil || partial.Failed == nil {
 		return emitExpected(cmd, config, operation, response, http.StatusOK, ok)
 	}
@@ -349,10 +349,10 @@ func emitResync(cmd *cobra.Command, config Config, operation string, response ap
 		return err
 	}
 	detail := "resync stopped"
-	if text, err := partial.Error.Get(); err == nil && text != "" {
-		detail = text
+	if partial.Error != "" {
+		detail = partial.Error
 	}
-	return runtimeFailure(fmt.Errorf("%s: %s; applied %d item(s), failed %d", operation, detail, len(partial.Applied), len(partial.Failed)))
+	return runtimeFailure(fmt.Errorf("%s: %s; applied %d item(s), failed %d", operation, detail, len(*partial.Applied), len(*partial.Failed)))
 }
 
 // tsigServerID accepts only localhost, the one PowerDNS server whose keys
@@ -476,7 +476,7 @@ func newZoneTransferKeysCommand(options Options) *cobra.Command {
 					if err != nil {
 						return transportFailure("resync zone transfer keys", err)
 					}
-					return emitResync(cmd, config, "resync zone transfer keys", response, response.JSON200, map[int]*api.TSIGResyncResult{
+					return emitResync(cmd, config, "resync zone transfer keys", response, response.JSON200, map[int]*api.TSIGResyncFailed{
 						http.StatusConflict: response.JSON409, http.StatusBadGateway: response.JSON502,
 						http.StatusServiceUnavailable: response.JSON503, http.StatusGatewayTimeout: response.JSON504,
 					})

@@ -100,3 +100,11 @@ ON CONFLICT DO NOTHING;
 DELETE FROM tsig_managed_attachments
 WHERE epoch = $1 AND upstream = $2 AND zone_name = $3 AND key_id = $4
 RETURNING epoch, upstream, zone_name, key_id, created_by_identity_id, created_at;
+
+-- name: LockTSIGZoneForTransaction :exec
+-- The same bigint key a TSIG change holds as a session lock for the zone.
+SELECT pg_advisory_xact_lock(sqlc.arg('lock_key')::bigint);
+
+-- name: DeleteTSIGManagedAttachmentsForZone :execrows
+DELETE FROM tsig_managed_attachments
+WHERE upstream = sqlc.arg('upstream') AND zone_name = sqlc.arg('zone_name');

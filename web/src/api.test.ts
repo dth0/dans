@@ -237,7 +237,28 @@ test("partial deletes and resyncs keep their progress; 502 is definite and 504 u
       request("/zones/example.org.", { method: "PATCH", body: "{}" }),
       (error) => error instanceof APIError && error.uncertain,
     );
-    assert.equal(calls, 11);
+    // An unknown outcome keeps what DANS says to check before another write.
+    globalThis.fetch = async () => {
+      calls++;
+      return Response.json(
+        {
+          error: "gateway timeout",
+          errors: [
+            "DANS could not confirm whether it stored this change; nothing was sent to PowerDNS. Check the current state and TSIG drift before another change",
+          ],
+        },
+        { status: 504 },
+      );
+    };
+    await assert.rejects(
+      rotateTSIGKey("key."),
+      (error) =>
+        error instanceof APIError &&
+        error.uncertain &&
+        error.message ===
+          "Outcome unknown. DANS could not confirm whether it stored this change; nothing was sent to PowerDNS. Check the current state and TSIG drift before another change. This request was not retried.",
+    );
+    assert.equal(calls, 12);
   } finally {
     globalThis.fetch = original;
   }

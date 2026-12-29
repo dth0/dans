@@ -60,7 +60,10 @@ func (h *TSIGHandler) DeleteDescribedTSIGKey(ctx context.Context, request api.De
 	switch {
 	case err != nil:
 		body, status := strictAPIError(err)
-		return api.DeleteDescribedTSIGKeydefaultJSONResponse{Body: body, StatusCode: status}, nil
+		failure = &tsigDeleteFailure{status: status, body: api.TSIGKeyDeleteFailed{Error: body.Error, Errors: body.Errors}}
+		if !slices.Contains([]int{http.StatusConflict, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout}, status) {
+			return api.DeleteDescribedTSIGKeydefaultJSONResponse{Body: body, StatusCode: status}, nil
+		}
 	case failure == nil:
 		return api.DeleteDescribedTSIGKey200JSONResponse(deleted), nil
 	}
@@ -83,12 +86,13 @@ type tsigDeleteFailure struct {
 var errTSIGStopped = errors.New("TSIG change stopped after partial progress")
 
 // tsigStopStatus is the status of a multi-step change that stopped at err:
-// 504 when the failing write's outcome is unknown, 502 when PowerDNS rejected
+// 504 when the failing write's outcome is unknown or DANS cannot tell whether
+// it stored the step's record, 502 when PowerDNS rejected
 // it, and otherwise the step was refused before it was sent, with 409 for a
 // conflict and 503 for a failed read or audit record.
 func tsigStopStatus(err error, unknown bool) int {
 	switch {
-	case unknown:
+	case unknown || errors.Is(err, database.ErrCommitUncertain):
 		return http.StatusGatewayTimeout
 	case isTSIGPushError(err):
 		return http.StatusBadGateway
@@ -129,7 +133,7 @@ func (h *TSIGHandler) deleteKey(ctx context.Context, serverID, rawID string) (ap
 	id := tsigKeyID(name)
 	var deleted api.TSIGKeyDeleted
 	var failure *tsigDeleteFailure
-	err = h.withManagedLocks(ctx, locks, func(store TSIGStore, epoch int64) error {
+	err = h.withManagedLocks(ctx, actor, locks, func(store TSIGStore, epoch int64) error {
 		row, err := store.GetTSIGManagedKey(ctx, actor, h.upstreamID, epoch, name)
 		managed := err == nil
 		if err != nil && !errors.Is(err, database.ErrNotFound) {
@@ -154,7 +158,7 @@ func (h *TSIGHandler) deleteKey(ctx context.Context, serverID, rawID string) (ap
 				return err
 			}
 			failure = &tsigDeleteFailure{status: tsigStopStatus(err, unknown), body: api.TSIGKeyDeleteFailed{
-				Error: tsigFailureText(err), Detached: detached, Failed: append([]api.TSIGZoneReference{}, failed...),
+				Error: tsigFailureText(err), Detached: &detached, Failed: new(append([]api.TSIGZoneReference{}, failed...)),
 			}}
 			return errTSIGStopped
 		}
@@ -315,7 +319,7 @@ func (h *TSIGHandler) changeTransferKey(ctx context.Context, serverID, zoneID, r
 	}
 	locks := []database.TSIGLock{database.TSIGKeyLock(h.upstreamID, name), database.TSIGZoneLock(h.upstreamID, tsigZoneLockName(zoneID))}
 	var list api.ZoneTransferKeyList
-	err = h.withManagedLocks(ctx, locks, func(store TSIGStore, epoch int64) error {
+	err = h.withManagedLocks(ctx, actor, locks, func(store TSIGStore, epoch int64) error {
 		row, err := store.GetTSIGManagedKey(ctx, actor, h.upstreamID, epoch, name)
 		managed := err == nil
 		if err != nil && !errors.Is(err, database.ErrNotFound) {

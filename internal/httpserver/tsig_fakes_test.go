@@ -185,6 +185,19 @@ func (fake *fakePowerDNS) addZone(id string, values ...string) {
 	}
 }
 
+// removeZone deletes a zone with its metadata, as PowerDNS does.
+func (fake *fakePowerDNS) removeZone(id string) bool {
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	index := slices.IndexFunc(fake.zones, func(zone [2]string) bool { return zone[0] == id })
+	if index < 0 {
+		return false
+	}
+	fake.zones = slices.Delete(fake.zones, index, index+1)
+	delete(fake.metadata, id)
+	return true
+}
+
 func (fake *fakePowerDNS) transferValues(zone string) []string {
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
@@ -286,6 +299,24 @@ func (fake *fakePowerDNS) serve(w http.ResponseWriter, request *http.Request, pa
 	case strings.HasPrefix(path, "/zones/") && strings.HasSuffix(path, metadataSuffix):
 		zone := strings.TrimSuffix(strings.TrimPrefix(path, "/zones/"), metadataSuffix)
 		fake.serveMetadata(w, request, zone, body)
+	case path == "/zones" && request.Method == http.MethodPost:
+		var zone struct {
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(body, &zone); err != nil || zone.Name == "" {
+			writeFakeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "invalid zone"})
+			return
+		}
+		fake.mu.Lock()
+		fake.zones = append(fake.zones, [2]string{zone.Name, zone.Name})
+		fake.mu.Unlock()
+		writeFakeJSON(w, http.StatusCreated, map[string]string{"id": zone.Name, "name": zone.Name, "kind": "Native"})
+	case strings.HasPrefix(path, "/zones/") && request.Method == http.MethodDelete && !strings.Contains(strings.TrimPrefix(path, "/zones/"), "/"):
+		if !fake.removeZone(strings.TrimPrefix(path, "/zones/")) {
+			writeFakeJSON(w, http.StatusNotFound, map[string]string{"error": "Could not find domain"})
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	default:
 		writeFakeJSON(w, http.StatusNotFound, map[string]string{"error": "no route"})
 	}

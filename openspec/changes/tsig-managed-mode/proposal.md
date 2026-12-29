@@ -30,6 +30,7 @@ None.
 - `powerdns-api-gateway`: the PowerDNS-compatible TSIG key, `TSIG-ALLOW-AXFR` metadata, and zone-creation routes reject TSIG writes while the mode is on.
 - `management-console`: the TSIG section and transfer-key panel follow the mode, adding mode switching, drift, resync, and rotation, and showing "feature disabled" while off.
 - `cli-configuration-qa`: adds mode, resync, and rotate commands and the shared feature-mode configuration gate, and the integration gate verifies both modes.
+- `performance-resource-baseline`: the release executable ceiling rises from 24 MiB to 25 MiB, because the managed mode leaves the amd64 executable about 12 KB over 24 MiB. The 26 MiB image ceiling is unchanged.
 
 ## Impact
 

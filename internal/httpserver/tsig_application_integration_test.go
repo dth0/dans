@@ -400,3 +400,78 @@ func TestTSIGApplicationKeepsSecretsOutOfLogsAndAudit(t *testing.T) {
 		t.Fatalf("TSIG secret material found in: %v", leaks)
 	}
 }
+
+// A zone's transfer keys end with the zone: deleting a zone through DANS, or
+// creating one where a zone deleted outside DANS stood, leaves no attachment a
+// resync could push to the replacement.
+func TestTSIGAttachmentsEndWithTheZone(t *testing.T) {
+	t.Parallel()
+	conn, dsn := benchtest.NewPostgres(t)
+	if err := database.Migrate(t.Context(), conn); err != nil {
+		t.Fatal(err)
+	}
+	benchtest.Seed(t, conn)
+	benchtest.Exec(t, conn, "UPDATE identities SET is_operator=true WHERE id=$1", benchtest.IdentityID)
+	pool, err := pgxpool.New(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	fake := newFakePowerDNS(t, nil)
+	server := newTSIGApplication(t, pool, fakeUpstream(t, fake), io.Discard)
+	const base = "/api/v1/dans/servers/localhost"
+	call := func(method, path, payload string, want int) string {
+		t.Helper()
+		status, body := operatorCall(server, method, path, payload)
+		if status != want {
+			t.Fatalf("%s %s = %d %s, want %d", method, path, status, body, want)
+		}
+		return body
+	}
+	createZone := func(zone string) {
+		t.Helper()
+		call(http.MethodPost, "/api/v1/servers/localhost/zones", `{"name":"`+zone+`","kind":"Native"}`, http.StatusCreated)
+	}
+	noDrift := func(path string) {
+		t.Helper()
+		var report api.TSIGDriftReport
+		if err := json.Unmarshal([]byte(call(http.MethodGet, base+path, "", http.StatusOK)), &report); err != nil || len(report.Items) != 0 {
+			t.Errorf("GET %s = %+v, %v, want no drift", path, report.Items, err)
+		}
+	}
+	enableTSIGMode(t, server)
+	call(http.MethodPost, base+"/tsig-keys", `{"name":"xfr","description":"Managed"}`, http.StatusCreated)
+
+	createZone("bound.example.")
+	fake.addZone("unbound.example.")
+	fake.addZone("outside.example.")
+	for _, zone := range []string{"bound.example.", "unbound.example.", "outside.example."} {
+		call(http.MethodPut, base+"/zones/"+zone+"/transfer-keys/xfr", "", http.StatusOK)
+		if got := fake.transferValues(zone); !slices.Equal(got, []string{"xfr"}) {
+			t.Fatalf("%s TSIG-ALLOW-AXFR = %v", zone, got)
+		}
+	}
+	call(http.MethodDelete, "/api/v1/servers/localhost/zones/bound.example.", "", http.StatusNoContent)
+	call(http.MethodDelete, "/api/v1/servers/localhost/zones/unbound.example.", "", http.StatusNoContent)
+	fake.removeZone("outside.example.")
+	for _, zone := range []string{"bound.example.", "unbound.example.", "outside.example."} {
+		createZone(zone)
+	}
+
+	writes := len(fake.writes())
+	call(http.MethodPost, base+"/tsig-keys/resync", "", http.StatusOK)
+	for _, zone := range []string{"bound.example.", "unbound.example.", "outside.example."} {
+		call(http.MethodPost, base+"/zones/"+zone+"/transfer-keys/resync", "", http.StatusOK)
+		if got := fake.transferValues(zone); len(got) != 0 {
+			t.Errorf("replacement %s TSIG-ALLOW-AXFR = %v, want none", zone, got)
+		}
+		noDrift("/zones/" + zone + "/transfer-keys/drift")
+	}
+	if got := fake.writes()[writes:]; len(got) != 0 {
+		t.Errorf("resync wrote %v, want nothing", got)
+	}
+	noDrift("/tsig-keys/drift")
+	if forgotten := queryCount(t, conn, "SELECT count(*) FROM audit_events WHERE action = 'dans.zone_transfer_key.forget'"); forgotten != 3 {
+		t.Errorf("forget audit events = %d, want one per zone", forgotten)
+	}
+}

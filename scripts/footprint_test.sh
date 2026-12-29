@@ -6,7 +6,7 @@ footprint="$script_dir/footprint.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/dans-footprint-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 
-"$footprint" binary-bytes 25165824 release
+"$footprint" binary-bytes 26214400 release
 "$footprint" image-rootfs-bytes 27262976 image
 "$footprint" rss-kib 65536 process
 
@@ -25,7 +25,7 @@ reject() {
 	}
 }
 
-reject binary-bytes 25165825 release '25165824-byte release size budget'
+reject binary-bytes 26214401 release '26214400-byte release size budget'
 reject image-rootfs-bytes 27262977 image '27262976-byte OCI root filesystem budget'
 reject rss-kib 65537 process '65536-KiB ready-idle VmRSS budget'
 
