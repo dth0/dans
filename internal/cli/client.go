@@ -8,6 +8,7 @@ import (
 	"os"
 	"reflect"
 	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/ncode/dans/api"
@@ -74,6 +75,10 @@ func requireStatus(operation string, response apiResponse, allowed ...int) error
 	}
 	if detail := rateLimitDetail(response); detail != "" {
 		return runtimeFailure(fmt.Errorf("%s: DANS API returned %s: %s", operation, response.Status(), detail))
+	}
+	var body httpapi.ErrorResponse
+	if json.Unmarshal(response.GetBody(), &body) == nil && len(body.Errors) != 0 {
+		return runtimeFailure(fmt.Errorf("%s: DANS API returned %s: %s", operation, response.Status(), strings.Join(body.Errors, "; ")))
 	}
 	return runtimeFailure(fmt.Errorf("%s: DANS API returned %s", operation, response.Status()))
 }

@@ -30,8 +30,11 @@ type ApplicationConfig struct {
 	Denials           AuthorizationDenialAuditor
 	AuditFailures     AuditFailureReporter
 	LifecycleFailures LifecycleFailureReporter
-	UpstreamID        string
-	MutationTimeout   time.Duration
+	// TSIGRejections audits PowerDNS-compatible TSIG writes refused while the
+	// TSIG mode is on.
+	TSIGRejections  TSIGWriteRejectionRecorder
+	UpstreamID      string
+	MutationTimeout time.Duration
 	// RateLimiter is optional; nil leaves rate limiting out of the chain.
 	RateLimiter RateLimiter
 }
@@ -40,7 +43,7 @@ type ApplicationConfig struct {
 // router from the exact embedded public contract.
 func NewApplicationHandler(config ApplicationConfig) (http.Handler, error) {
 	if config.Logger == nil || config.Authenticator == nil || config.Schema == nil || config.PowerDNSReady == nil || config.Health == nil || config.Upstream == nil || config.DANS == nil ||
-		config.Mutations == nil || config.Lifecycle == nil || config.Denials == nil || config.AuditFailures == nil || config.LifecycleFailures == nil || config.UpstreamID == "" || config.MutationTimeout <= 0 {
+		config.Mutations == nil || config.Lifecycle == nil || config.Denials == nil || config.AuditFailures == nil || config.LifecycleFailures == nil || config.TSIGRejections == nil || config.UpstreamID == "" || config.MutationTimeout <= 0 {
 		return nil, errors.New("HTTP application: missing dependency")
 	}
 	boundary, err := NewBoundary(config.Boundary)
@@ -59,7 +62,7 @@ func NewApplicationHandler(config ApplicationConfig) (http.Handler, error) {
 	proxy := &PowerDNSProxy{
 		DANSOperations: config.DANS, Upstream: config.Upstream, BrowserSessions: config.BrowserSessions,
 		Mutations: config.Mutations, Lifecycle: config.Lifecycle, AuditFailures: config.AuditFailures, LifecycleFailures: config.LifecycleFailures,
-		UpstreamID: config.UpstreamID, MutationTimeout: config.MutationTimeout,
+		TSIGRejections: config.TSIGRejections, UpstreamID: config.UpstreamID, MutationTimeout: config.MutationTimeout,
 	}
 	generated := api.HandlerWithOptions(proxy, api.StdHTTPServerOptions{
 		BaseURL: "/api/v1",

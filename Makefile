@@ -69,7 +69,7 @@ generate-check:
 	cp internal/database/resources.sql.go "$$tmp/resources.sql.go"; \
 	cp internal/database/browser_sessions.sql.go "$$tmp/browser_sessions.sql.go"; \
 	cp internal/database/browse.sql.go "$$tmp/browse.sql.go"; \
-	cp internal/database/tsig_key_descriptions.sql.go "$$tmp/tsig_key_descriptions.sql.go"; \
+	cp internal/database/tsig_managed.sql.go "$$tmp/tsig_managed.sql.go"; \
 	$(MAKE) --no-print-directory generate; \
 	cmp -s "$$tmp/openapi.json" api/openapi/openapi.json && \
 	cmp -s "$$tmp/openapi.gen.go" api/openapi.gen.go && \
@@ -78,14 +78,14 @@ generate-check:
 	cmp -s "$$tmp/resources.sql.go" internal/database/resources.sql.go && \
 	cmp -s "$$tmp/browser_sessions.sql.go" internal/database/browser_sessions.sql.go && \
 	cmp -s "$$tmp/browse.sql.go" internal/database/browse.sql.go && \
-	cmp -s "$$tmp/tsig_key_descriptions.sql.go" internal/database/tsig_key_descriptions.sql.go || { \
+	cmp -s "$$tmp/tsig_managed.sql.go" internal/database/tsig_managed.sql.go || { \
 		echo "generated artifacts are stale; run make generate" >&2; \
 		diff -u "$$tmp/openapi.json" api/openapi/openapi.json || true; \
 		diff -u "$$tmp/openapi.gen.go" api/openapi.gen.go || true; \
 		diff -u "$$tmp/db.go" internal/database/db.go || true; \
 		diff -u "$$tmp/models.go" internal/database/models.go || true; \
 		diff -u "$$tmp/resources.sql.go" internal/database/resources.sql.go || true; \
-		diff -u "$$tmp/tsig_key_descriptions.sql.go" internal/database/tsig_key_descriptions.sql.go || true; \
+		diff -u "$$tmp/tsig_managed.sql.go" internal/database/tsig_managed.sql.go || true; \
 		exit 1; \
 	}
 

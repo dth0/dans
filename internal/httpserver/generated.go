@@ -18,6 +18,9 @@ type GeneratedConfig struct {
 	UpstreamID      string
 	MutationTimeout time.Duration
 	AuditFailures   AuditFailureReporter
+	// FeatureModeAllowed lets this instance turn feature modes on. Every
+	// handler that owns a feature mode reads this one setting.
+	FeatureModeAllowed bool
 }
 
 // NewDANSOperations builds the complete generated DANS management chain. The
@@ -28,7 +31,7 @@ func NewDANSOperations(config GeneratedConfig) (DANSOperations, error) {
 		return nil, errors.New("generated DANS handlers: missing dependency")
 	}
 	terminal := &strictRoot{}
-	tsig, err := NewTSIGHandler(databaseTSIGStore{config.Store}, config.Upstream, config.UpstreamID, config.MutationTimeout, config.AuditFailures, terminal)
+	tsig, err := NewTSIGHandler(databaseTSIGStore{config.Store}, config.Upstream, config.UpstreamID, config.MutationTimeout, config.AuditFailures, config.FeatureModeAllowed, terminal)
 	if err != nil {
 		return nil, err
 	}

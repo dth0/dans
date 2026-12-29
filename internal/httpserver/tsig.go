@@ -63,6 +63,26 @@ func tsigZoneLockName(zoneID string) string {
 	return zoneID
 }
 
+// tsigDisplayName is the key or zone name DANS reports and pushes: the
+// canonical name without its trailing dot.
+func tsigDisplayName(canonical string) string { return strings.TrimSuffix(canonical, ".") }
+
+// tsigZoneDisplayName is tsigDisplayName for zones, keeping the root zone's
+// name, which is only the dot.
+func tsigZoneDisplayName(canonical string) string {
+	if canonical == "." {
+		return canonical
+	}
+	return tsigDisplayName(canonical)
+}
+
+// transferZoneName returns the canonical name of a zone ID, under which its
+// managed attachments are recorded, when the ID decodes to one.
+func transferZoneName(zoneID string) (string, bool) {
+	name, err := tsigkey.DecodeID(zoneID)
+	return name, err == nil && name != "."
+}
+
 func zoneSortKey(name string) string {
 	if parsed, err := dnsname.Parse(name); err == nil {
 		return parsed.String()

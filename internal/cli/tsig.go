@@ -12,19 +12,69 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// The API's request limits, checked before sending: the secret is ASCII
-// Base64, so its length in bytes is its length in characters.
-const (
-	maxTSIGNamePrefix = 255
-	maxTSIGSecret     = 1024
-)
+// The API's name-prefix limit, checked before sending.
+const maxTSIGNamePrefix = 255
+
+func newTSIGCommand(options Options) *cobra.Command {
+	tsig := &cobra.Command{Use: "tsig", Short: "Manage the deployment-wide TSIG mode (operator only)"}
+	mode := &cobra.Command{Use: "mode", Short: "Show or switch managed TSIG mode"}
+	show := &cobra.Command{
+		Use: "show", Short: "Show the TSIG mode", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			config, client, err := onlineClient(cmd, options)
+			if err != nil {
+				return err
+			}
+			response, err := client.GetTSIGModeWithResponse(cmd.Context())
+			if err != nil {
+				return transportFailure("show TSIG mode", err)
+			}
+			return emitExpected(cmd, config, "show TSIG mode", response, http.StatusOK, response.JSON200)
+		},
+	}
+	mode.AddCommand(show)
+	for _, enable := range []bool{true, false} {
+		use, short, operation := "disable", "Turn managed TSIG mode off", "disable TSIG mode"
+		if enable {
+			use, short, operation = "enable", "Turn managed TSIG mode on", "enable TSIG mode"
+		}
+		command := &cobra.Command{
+			Use: use, Short: short, Args: cobra.NoArgs,
+			RunE: func(cmd *cobra.Command, _ []string) error {
+				if err := requireConfirmation(cmd); err != nil {
+					return err
+				}
+				config, client, err := onlineClient(cmd, options)
+				if err != nil {
+					return err
+				}
+				if enable {
+					response, err := client.EnableTSIGModeWithResponse(cmd.Context())
+					if err != nil {
+						return transportFailure(operation, err)
+					}
+					return emitExpected(cmd, config, operation, response, http.StatusOK, response.JSON200)
+				}
+				response, err := client.DisableTSIGModeWithResponse(cmd.Context())
+				if err != nil {
+					return transportFailure(operation, err)
+				}
+				return emitExpected(cmd, config, operation, response, http.StatusOK, response.JSON200)
+			},
+		}
+		addConfirmationFlag(command)
+		mode.AddCommand(command)
+	}
+	tsig.AddCommand(mode)
+	return tsig
+}
 
 func newTSIGKeysCommand(options Options) *cobra.Command {
-	keys := &cobra.Command{Use: "tsig-keys", Short: "Manage TSIG keys and descriptions (operator only)"}
+	keys := &cobra.Command{Use: "tsig-keys", Short: "Manage TSIG keys in managed TSIG mode (operator only)"}
 	keys.PersistentFlags().String("server", "localhost", "PowerDNS server ID")
 
 	list := &cobra.Command{
-		Use: "list", Short: "List TSIG keys and orphaned descriptions", Args: cobra.NoArgs,
+		Use: "list", Short: "List managed and unmanaged TSIG keys", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			limit, cursor, err := pageFlags(cmd)
 			if err != nil {
@@ -56,7 +106,7 @@ func newTSIGKeysCommand(options Options) *cobra.Command {
 	list.Flags().String("name-prefix", "", "Filter by literal, case-insensitive key-name prefix")
 
 	create := &cobra.Command{
-		Use: "create", Short: "Create a described TSIG key and print its secret", Args: cobra.NoArgs,
+		Use: "create", Short: "Create a managed TSIG key and print its secret", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			name, err := cmd.Flags().GetString("name")
 			if err != nil {
@@ -77,19 +127,9 @@ func newTSIGKeysCommand(options Options) *cobra.Command {
 			if !apiAlgorithm.Valid() {
 				return invocationFailure(fmt.Errorf("--algorithm must be %s, %s, or %s", api.HmacSha256, api.HmacSha384, api.HmacSha512))
 			}
-			file, err := cmd.Flags().GetString("secret-file")
+			secret, err := tsigSecretFlag(cmd)
 			if err != nil {
-				return invocationFailure(fmt.Errorf("read --secret-file: %w", err))
-			}
-			if cmd.Flags().Changed("secret-file") && file == "" {
-				return invocationFailure(fmt.Errorf("--secret-file must be non-empty"))
-			}
-			secret, err := loadTSIGSecret(file)
-			if err != nil {
-				return invocationFailure(err)
-			}
-			if secret != nil && len(*secret) > maxTSIGSecret {
-				return invocationFailure(fmt.Errorf("TSIG secret must be at most %d characters", maxTSIGSecret))
+				return err
 			}
 			server, err := tsigServerID(cmd)
 			if err != nil {
@@ -112,8 +152,53 @@ func newTSIGKeysCommand(options Options) *cobra.Command {
 	create.Flags().String("description", "", "Key description, 1..1024 characters without NUL (required)")
 	create.Flags().String("secret-file", "", "Base64 secret file; conflicts with DANS_TSIG_SECRET")
 
-	keys.AddCommand(list, create)
-	for _, operation := range []string{"get", "describe", "reveal", "usage", "delete"} {
+	drift := &cobra.Command{
+		Use: "drift", Short: "Compare managed keys with PowerDNS", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			server, err := tsigServerID(cmd)
+			if err != nil {
+				return err
+			}
+			config, client, err := onlineClient(cmd, options)
+			if err != nil {
+				return err
+			}
+			response, err := client.GetTSIGKeyDriftWithResponse(cmd.Context(), server)
+			if err != nil {
+				return transportFailure("read TSIG key drift", err)
+			}
+			return emitExpected(cmd, config, "read TSIG key drift", response, http.StatusOK, response.JSON200)
+		},
+	}
+
+	resync := &cobra.Command{
+		Use: "resync", Short: "Push managed keys and attachments that differ from PowerDNS", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := requireConfirmation(cmd); err != nil {
+				return err
+			}
+			server, err := tsigServerID(cmd)
+			if err != nil {
+				return err
+			}
+			config, client, err := onlineClient(cmd, options)
+			if err != nil {
+				return err
+			}
+			response, err := client.ResyncTSIGKeysWithResponse(cmd.Context(), server)
+			if err != nil {
+				return transportFailure("resync TSIG keys", err)
+			}
+			return emitResync(cmd, config, "resync TSIG keys", response, response.JSON200, map[int]*api.TSIGResyncResult{
+				http.StatusConflict: response.JSON409, http.StatusBadGateway: response.JSON502,
+				http.StatusServiceUnavailable: response.JSON503, http.StatusGatewayTimeout: response.JSON504,
+			})
+		},
+	}
+	addConfirmationFlag(resync)
+
+	keys.AddCommand(list, create, drift, resync)
+	for _, operation := range []string{"get", "describe", "reveal", "rotate", "usage", "delete"} {
 		command := &cobra.Command{
 			Use: operation + " KEY_ID", Short: operation + " a TSIG key", Args: cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -122,15 +207,17 @@ func newTSIGKeysCommand(options Options) *cobra.Command {
 		}
 		switch operation {
 		case "describe":
-			command.Short = "Set a description or remove an orphaned description"
-			command.Flags().String("description", "", "Key description, 1..1024 characters without NUL")
-			command.Flags().Bool("remove", false, "Remove an orphaned description (requires --confirm)")
-			addConfirmationFlag(command)
+			command.Short = "Set a managed key's description"
+			command.Flags().String("description", "", "Key description, 1..1024 characters without NUL (required)")
 		case "delete":
-			command.Short = "Delete an unreferenced TSIG key"
+			command.Short = "Detach a TSIG key from every zone, then delete it"
+			addConfirmationFlag(command)
+		case "rotate":
+			command.Short = "Replace a managed key's secret and print the new secret"
+			command.Flags().String("secret-file", "", "Base64 secret file; conflicts with DANS_TSIG_SECRET")
 			addConfirmationFlag(command)
 		case "reveal":
-			command.Short = "Explicitly reveal a TSIG secret (audited)"
+			command.Short = "Explicitly reveal a managed key's secret (audited)"
 		case "usage":
 			command.Short = "List zones referencing a TSIG key"
 		case "get":
@@ -143,30 +230,23 @@ func newTSIGKeysCommand(options Options) *cobra.Command {
 
 func runTSIGKeyCommand(cmd *cobra.Command, options Options, key, operation string) error {
 	var description string
-	var remove bool
-	if operation == "delete" {
+	var secret *string
+	var err error
+	switch operation {
+	case "delete":
 		if err := requireConfirmation(cmd); err != nil {
 			return err
 		}
-	}
-	if operation == "describe" {
-		var err error
-		remove, err = cmd.Flags().GetBool("remove")
-		if err != nil {
-			return invocationFailure(fmt.Errorf("read --remove: %w", err))
+	case "rotate":
+		if err := requireConfirmation(cmd); err != nil {
+			return err
 		}
-		if remove {
-			if cmd.Flags().Changed("description") {
-				return invocationFailure(fmt.Errorf("--remove and --description are mutually exclusive"))
-			}
-			if err := requireConfirmation(cmd); err != nil {
-				return err
-			}
-		} else {
-			description, err = tsigDescriptionFlag(cmd)
-			if err != nil {
-				return err
-			}
+		if secret, err = tsigSecretFlag(cmd); err != nil {
+			return err
+		}
+	case "describe":
+		if description, err = tsigDescriptionFlag(cmd); err != nil {
+			return err
 		}
 	}
 	id, err := checkedTSIGKeyID(key)
@@ -194,6 +274,12 @@ func runTSIGKeyCommand(cmd *cobra.Command, options Options, key, operation strin
 			return transportFailure("reveal TSIG key", err)
 		}
 		return emitExpected(cmd, config, "reveal TSIG key", response, http.StatusOK, response.JSON200)
+	case "rotate":
+		response, err := client.RotateTSIGKeyWithResponse(cmd.Context(), server, id, api.TSIGKeyRotate{Secret: secret})
+		if err != nil {
+			return transportFailure("rotate TSIG key", err)
+		}
+		return emitExpected(cmd, config, "rotate TSIG key", response, http.StatusOK, response.JSON200)
 	case "usage":
 		response, err := client.GetTSIGKeyUsageWithResponse(cmd.Context(), server, id)
 		if err != nil {
@@ -201,16 +287,6 @@ func runTSIGKeyCommand(cmd *cobra.Command, options Options, key, operation strin
 		}
 		return emitExpected(cmd, config, "get TSIG key usage", response, http.StatusOK, response.JSON200)
 	case "describe":
-		if remove {
-			response, err := client.DeleteTSIGKeyDescriptionWithResponse(cmd.Context(), server, id)
-			if err != nil {
-				return transportFailure("remove TSIG key description", err)
-			}
-			if err := requireStatus("remove TSIG key description", response, http.StatusNoContent); err != nil {
-				return err
-			}
-			return emitSuccess(cmd, config)
-		}
 		response, err := client.PutTSIGKeyDescriptionWithResponse(cmd.Context(), server, id, api.TSIGKeyDescriptionUpdate{Description: description})
 		if err != nil {
 			return transportFailure("describe TSIG key", err)
@@ -221,20 +297,62 @@ func runTSIGKeyCommand(cmd *cobra.Command, options Options, key, operation strin
 		if err != nil {
 			return transportFailure("delete TSIG key", err)
 		}
-		if response.StatusCode() == http.StatusConflict && response.JSON409 != nil {
-			zones := make([]string, len(response.JSON409.Zones))
-			for i, zone := range response.JSON409.Zones {
-				zones[i] = fmt.Sprintf("%q (ID %q)", zone.Name, zone.Id)
-			}
-			return runtimeFailure(fmt.Errorf("delete TSIG key: key is referenced by zones: %s", strings.Join(zones, ", ")))
+		// Only a deletion that stopped after progress carries detached and
+		// failed zones; other errors at these statuses use the usual body.
+		failure := map[int]*api.TSIGKeyDeleteFailed{
+			http.StatusConflict: response.JSON409, http.StatusBadGateway: response.JSON502,
+			http.StatusServiceUnavailable: response.JSON503, http.StatusGatewayTimeout: response.JSON504,
+		}[response.StatusCode()]
+		if failure != nil && failure.Detached != nil && failure.Failed != nil {
+			return runtimeFailure(fmt.Errorf("delete TSIG key: %s; detached zones: %s; failed zones: %s; %s",
+				failure.Error, tsigZoneList(failure.Detached), tsigZoneList(failure.Failed), tsigDeleteOutcome(response.StatusCode(), failure.Failed)))
 		}
-		if err := requireStatus("delete TSIG key", response, http.StatusNoContent); err != nil {
-			return err
-		}
-		return emitSuccess(cmd, config)
+		return emitExpected(cmd, config, "delete TSIG key", response, http.StatusOK, response.JSON200)
 	default:
 		return invocationFailure(fmt.Errorf("unknown TSIG operation"))
 	}
+}
+
+// tsigDeleteOutcome states what a failed deletion left behind. A 504 leaves
+// the failed step's outcome unknown, which is the key deletion itself when no
+// zone failed.
+func tsigDeleteOutcome(status int, failed []api.TSIGZoneReference) string {
+	switch {
+	case status != http.StatusGatewayTimeout:
+		return "the key was not deleted"
+	case len(failed) != 0:
+		return "the key was not deleted, and whether the failed zone was detached is unknown; inspect live state before repeating the delete"
+	}
+	return "the outcome of the key deletion is unknown, so the key may or may not have been deleted; inspect live state before repeating the delete"
+}
+
+func tsigZoneList(zones []api.TSIGZoneReference) string {
+	if len(zones) == 0 {
+		return "none"
+	}
+	names := make([]string, len(zones))
+	for i, zone := range zones {
+		names[i] = fmt.Sprintf("%q (ID %q)", zone.Name, zone.Id)
+	}
+	return strings.Join(names, ", ")
+}
+
+// emitResync prints the result of a full or partial resync; a partial one,
+// given by status, also fails the command.
+func emitResync(cmd *cobra.Command, config Config, operation string, response apiResponse, ok *api.TSIGResyncResult, partials map[int]*api.TSIGResyncResult) error {
+	partial := partials[response.StatusCode()]
+	// Errors before any push use the usual body, which has no applied list.
+	if partial == nil || partial.Applied == nil || partial.Failed == nil {
+		return emitExpected(cmd, config, operation, response, http.StatusOK, ok)
+	}
+	if err := emitAPIResult(cmd, config, *partial); err != nil {
+		return err
+	}
+	detail := "resync stopped"
+	if text, err := partial.Error.Get(); err == nil && text != "" {
+		detail = text
+	}
+	return runtimeFailure(fmt.Errorf("%s: %s; applied %d item(s), failed %d", operation, detail, len(partial.Applied), len(partial.Failed)))
 }
 
 // tsigServerID accepts only localhost, the one PowerDNS server whose keys
@@ -261,6 +379,28 @@ func tsigDescriptionFlag(cmd *cobra.Command) (string, error) {
 	return value, nil
 }
 
+// tsigSecretFlag reads an optional secret from DANS_TSIG_SECRET or
+// --secret-file, never from a plain flag value.
+func tsigSecretFlag(cmd *cobra.Command) (*string, error) {
+	file, err := cmd.Flags().GetString("secret-file")
+	if err != nil {
+		return nil, invocationFailure(fmt.Errorf("read --secret-file: %w", err))
+	}
+	if cmd.Flags().Changed("secret-file") && file == "" {
+		return nil, invocationFailure(fmt.Errorf("--secret-file must be non-empty"))
+	}
+	secret, err := loadTSIGSecret(file)
+	if err != nil {
+		return nil, invocationFailure(err)
+	}
+	// The secret is ASCII Base64, so its length in bytes is its length in
+	// characters.
+	if secret != nil && len(*secret) > database.MaxTSIGSecret {
+		return nil, invocationFailure(fmt.Errorf("TSIG secret must be at most %d characters", database.MaxTSIGSecret))
+	}
+	return secret, nil
+}
+
 // checkedTSIGKeyID accepts a key ID as DANS lists it, with either hex case in
 // its =XX escapes, or a plain key name, and returns the escaped ID DANS
 // reports for that key.
@@ -273,16 +413,16 @@ func checkedTSIGKeyID(value string) (string, error) {
 }
 
 func newZoneTransferKeysCommand(options Options) *cobra.Command {
-	keys := &cobra.Command{Use: "transfer-keys", Short: "Manage live outbound transfer keys (operator only)"}
-	for _, operation := range []string{"list", "attach", "detach"} {
+	keys := &cobra.Command{Use: "transfer-keys", Short: "Manage live outbound transfer keys in managed TSIG mode (operator only)"}
+	for _, operation := range []string{"list", "attach", "detach", "drift", "resync"} {
 		use, count := operation+" ZONE_ID KEY_ID", 2
-		if operation == "list" {
+		if operation == "list" || operation == "drift" || operation == "resync" {
 			use, count = operation+" ZONE_ID", 1
 		}
 		command := &cobra.Command{
 			Use: use, Short: operation + " zone transfer keys", Args: cobra.ExactArgs(count),
 			RunE: func(cmd *cobra.Command, args []string) error {
-				if operation == "detach" {
+				if operation == "detach" || operation == "resync" {
 					if err := requireConfirmation(cmd); err != nil {
 						return err
 					}
@@ -292,7 +432,7 @@ func newZoneTransferKeysCommand(options Options) *cobra.Command {
 					return err
 				}
 				var id string
-				if operation != "list" {
+				if count == 2 {
 					id, err = checkedTSIGKeyID(args[1])
 					if err != nil {
 						return err
@@ -319,17 +459,38 @@ func newZoneTransferKeysCommand(options Options) *cobra.Command {
 						return transportFailure("attach zone transfer key", err)
 					}
 					return emitExpected(cmd, config, "attach zone transfer key", response, http.StatusOK, response.JSON200)
-				default:
+				case "detach":
 					response, err := client.DetachZoneTransferKeyWithResponse(cmd.Context(), server, zone, id)
 					if err != nil {
 						return transportFailure("detach zone transfer key", err)
 					}
 					return emitExpected(cmd, config, "detach zone transfer key", response, http.StatusOK, response.JSON200)
+				case "drift":
+					response, err := client.GetZoneTransferKeyDriftWithResponse(cmd.Context(), server, zone)
+					if err != nil {
+						return transportFailure("read zone transfer key drift", err)
+					}
+					return emitExpected(cmd, config, "read zone transfer key drift", response, http.StatusOK, response.JSON200)
+				default:
+					response, err := client.ResyncZoneTransferKeysWithResponse(cmd.Context(), server, zone)
+					if err != nil {
+						return transportFailure("resync zone transfer keys", err)
+					}
+					return emitResync(cmd, config, "resync zone transfer keys", response, response.JSON200, map[int]*api.TSIGResyncResult{
+						http.StatusConflict: response.JSON409, http.StatusBadGateway: response.JSON502,
+						http.StatusServiceUnavailable: response.JSON503, http.StatusGatewayTimeout: response.JSON504,
+					})
 				}
 			},
 		}
-		if operation == "detach" {
+		switch operation {
+		case "detach":
 			addConfirmationFlag(command)
+		case "resync":
+			command.Short = "Restore managed attachments missing from a zone"
+			addConfirmationFlag(command)
+		case "drift":
+			command.Short = "Compare a zone's managed attachments with PowerDNS"
 		}
 		keys.AddCommand(command)
 	}

@@ -7,13 +7,19 @@ import {
   tsigKeysPath,
   createTSIGKey,
   putTSIGKeyDescription,
-  deleteTSIGKeyDescription,
   revealTSIGKey,
   getTSIGKeyUsage,
   deleteTSIGKey,
   listZoneTransferKeys,
   attachZoneTransferKey,
   detachZoneTransferKey,
+  getTSIGMode,
+  switchTSIGMode,
+  rotateTSIGKey,
+  getTSIGKeyDrift,
+  resyncTSIGKeys,
+  getZoneTransferKeyDrift,
+  resyncZoneTransferKeys,
 } from "./api.ts";
 
 test("TSIG list paths carry the encoded name prefix and cursor", () => {
@@ -61,7 +67,6 @@ test("TSIG clients encode every key and zone path and send only intended mutatio
       "/transfer-keys";
     await createTSIGKey({ name: "key", description: "Transfers" });
     await putTSIGKeyDescription(key, "Updated");
-    await deleteTSIGKeyDescription(key);
     await revealTSIGKey(key);
     await getTSIGKeyUsage(key);
     await deleteTSIGKey(key);
@@ -79,7 +84,6 @@ test("TSIG clients encode every key and zone path and send only intended mutatio
         method: "PUT",
         body: { description: "Updated" },
       },
-      { url: path + "/description", method: "DELETE", body: null },
       { url: path + "/reveal", method: "POST", body: null },
       { url: path + "/usage", method: "GET", body: null },
       { url: path, method: "DELETE", body: null },
@@ -100,6 +104,175 @@ test("TSIG clients encode every key and zone path and send only intended mutatio
   }
 });
 
+test("managed TSIG mode, rotate, drift, and resync clients use their routes", async () => {
+  const original = globalThis.fetch;
+  const calls: { url: string; method: string; body: unknown }[] = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({
+      url: String(url),
+      method: init?.method || "GET",
+      body: init?.body ? JSON.parse(String(init.body)) : null,
+    });
+    return Response.json({ items: [], applied: [], failed: [], error: null });
+  };
+  try {
+    const key = "Key/with ?#.",
+      zone = "zone/ ?#.";
+    const path =
+      "/api/v1/dans/servers/localhost/tsig-keys/" + encodeURIComponent(key);
+    const transfer =
+      "/api/v1/dans/servers/localhost/zones/" +
+      encodeURIComponent(zone) +
+      "/transfer-keys";
+    await getTSIGMode();
+    await switchTSIGMode(true);
+    await switchTSIGMode(false);
+    await rotateTSIGKey(key);
+    await rotateTSIGKey(key, "c2VjcmV0");
+    await getTSIGKeyDrift();
+    await resyncTSIGKeys();
+    await getZoneTransferKeyDrift(zone);
+    await resyncZoneTransferKeys(zone);
+    assert.deepEqual(calls, [
+      { url: "/api/v1/dans/tsig-mode", method: "GET", body: null },
+      { url: "/api/v1/dans/tsig-mode/enable", method: "POST", body: null },
+      { url: "/api/v1/dans/tsig-mode/disable", method: "POST", body: null },
+      { url: path + "/rotate", method: "POST", body: null },
+      { url: path + "/rotate", method: "POST", body: { secret: "c2VjcmV0" } },
+      {
+        url: "/api/v1/dans/servers/localhost/tsig-keys/drift",
+        method: "GET",
+        body: null,
+      },
+      {
+        url: "/api/v1/dans/servers/localhost/tsig-keys/resync",
+        method: "POST",
+        body: null,
+      },
+      { url: transfer + "/drift", method: "GET", body: null },
+      { url: transfer + "/resync", method: "POST", body: null },
+    ]);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("partial deletes and resyncs keep their progress; 502 is definite and 504 unknown", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  try {
+    const progress = {
+      error: "bad gateway: PowerDNS returned status 500",
+      detached: [{ id: "one.", name: "one." }],
+      failed: [{ id: "two.", name: "two." }],
+    };
+    let status = 502;
+    globalThis.fetch = async () => {
+      calls++;
+      return Response.json(progress, { status });
+    };
+    await assert.rejects(deleteTSIGKey("key."), (error) => {
+      assert.ok(error instanceof APIError);
+      assert.equal(error.status, 502);
+      assert.equal(error.uncertain, false);
+      assert.deepEqual(error.body, progress);
+      return true;
+    });
+    status = 504;
+    await assert.rejects(deleteTSIGKey("key."), (error) => {
+      assert.ok(error instanceof APIError);
+      assert.equal(error.uncertain, true);
+      assert.deepEqual(error.body, progress);
+      return true;
+    });
+    const stopped = {
+      applied: [],
+      failed: [{ kind: "attachment", status: "missing_upstream" }],
+      error: "bad gateway: PowerDNS returned status 500",
+    };
+    status = 502;
+    globalThis.fetch = async () => {
+      calls++;
+      return Response.json(stopped, { status });
+    };
+    await assert.rejects(resyncZoneTransferKeys("zone."), (error) => {
+      assert.ok(error instanceof APIError);
+      assert.equal(error.uncertain, false);
+      assert.deepEqual(error.body, stopped);
+      return true;
+    });
+    // A 502 without a DANS body, such as one from a proxy, stays unknown.
+    globalThis.fetch = async () => {
+      calls++;
+      return new Response("Bad Gateway", { status: 502 });
+    };
+    await assert.rejects(
+      resyncTSIGKeys(),
+      (error) => error instanceof APIError && error.uncertain,
+    );
+    // Every managed change reports a definite failure as a 502 and an
+    // unknown outcome as a 504; other writes treat any 502 as unknown.
+    for (status of [502, 504]) {
+      globalThis.fetch = async () => {
+        calls++;
+        return Response.json(
+          { error: "bad gateway", errors: ["PowerDNS returned status 500"] },
+          { status },
+        );
+      };
+      for (const change of [
+        () => rotateTSIGKey("key."),
+        () => createTSIGKey({ name: "key", description: "Transfer" }),
+        () => attachZoneTransferKey("zone.", "key."),
+      ])
+        await assert.rejects(
+          change(),
+          (error) =>
+            error instanceof APIError &&
+            error.status === status &&
+            error.uncertain === (status === 504),
+        );
+    }
+    await assert.rejects(
+      request("/zones/example.org.", { method: "PATCH", body: "{}" }),
+      (error) => error instanceof APIError && error.uncertain,
+    );
+    assert.equal(calls, 11);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("a mode switch refused by its gate is definite, and a 503 is uncertain", async () => {
+  const original = globalThis.fetch;
+  try {
+    const gate =
+      "this instance's configuration does not allow enabling feature modes (feature_mode_allowed)";
+    globalThis.fetch = async () =>
+      Response.json({ error: "forbidden", errors: [gate] }, { status: 403 });
+    await assert.rejects(switchTSIGMode(true), (error) => {
+      assert.ok(error instanceof APIError);
+      assert.equal(error.status, 403);
+      assert.match(error.message, /feature_mode_allowed/);
+      return true;
+    });
+    globalThis.fetch = async () =>
+      Response.json(
+        {
+          error: "service unavailable",
+          errors: ["a TSIG change is in progress; retry later"],
+        },
+        { status: 503 },
+      );
+    // A 503 may also report a commit whose acknowledgement was lost.
+    await assert.rejects(
+      switchTSIGMode(false),
+      (error) => error instanceof APIError && error.uncertain,
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
 test("TSIG refusal references and errors survive mapping; uncertain writes never replay", async () => {
   const original = globalThis.fetch;
   let calls = 0;
@@ -149,7 +322,7 @@ test("TSIG refusal references and errors survive mapping; uncertain writes never
     globalThis.fetch = original;
   }
 });
-test("a key deletion refused with a DANS 503 body is definite; other 503s stay unknown", async () => {
+test("a managed TSIG change refused with a DANS 503 body is definite; other 503s stay unknown", async () => {
   const original = globalThis.fetch;
   let calls = 0;
   const detail = "the zone reference scan did not complete; retry later";
@@ -165,10 +338,19 @@ test("a key deletion refused with a DANS 503 body is definite; other 503s stay u
       assert.equal(error.message, detail);
       return true;
     });
-    await assert.rejects(
-      createTSIGKey({ name: "key.", description: "Transfers" }),
-      (error) => error instanceof APIError && error.uncertain,
-    );
+    for (const change of [
+      () => createTSIGKey({ name: "key.", description: "Transfers" }),
+      () => putTSIGKeyDescription("key.", "Transfers"),
+      () => detachZoneTransferKey("zone.", "key."),
+      () => revealTSIGKey("key."),
+    ])
+      await assert.rejects(
+        change(),
+        (error) =>
+          error instanceof APIError &&
+          !error.uncertain &&
+          error.message === detail,
+      );
     await assert.rejects(
       request("/zones/example.org.", { method: "PATCH", body: "{}" }),
       (error) => error instanceof APIError && error.uncertain,
@@ -182,7 +364,7 @@ test("a key deletion refused with a DANS 503 body is definite; other 503s stay u
       (error) =>
         error instanceof APIError && error.uncertain && error.status === 503,
     );
-    assert.equal(calls, 4);
+    assert.equal(calls, 7);
   } finally {
     globalThis.fetch = original;
   }

@@ -102,14 +102,20 @@ Zones, RRsets, comments, searches, and exports that any authenticated identity m
 Secrets and operational information, including TSIG secrets, DNSSEC private keys, configuration, and statistics, that only DANS operators may read.
 
 **TSIG key**:
-A named shared secret and algorithm stored in PowerDNS and used to sign zone transfers. PowerDNS is the only store of TSIG keys and their secrets; DANS never stores a secret.
+A named shared secret and algorithm used to sign zone transfers. PowerDNS holds the keys it uses; while the TSIG mode is on, DANS also stores each managed key, its secret included, and decides what PowerDNS should hold.
 
-**Key description**:
-The DANS record that explains why a TSIG key exists. It is matched to the key by its PowerDNS key ID, records who created and last updated it, and becomes an orphaned description when no current key matches it.
-_Avoid_: Key metadata
+**TSIG mode**:
+The deployment-wide setting, `off` or `on`, stored in the DANS database and read in each request's authorization snapshot. While off, PowerDNS clients manage TSIG and DANS does not; while on, DANS owns its managed keys and attachments and rejects PowerDNS-compatible TSIG writes. Each turn-on starts with no managed keys.
+
+**Managed key**:
+A TSIG key created through DANS while the TSIG mode is on. DANS stores its name, algorithm, secret, and description, pushes changes to PowerDNS once, and reports any difference as drift.
+
+**Unmanaged key**:
+A TSIG key, or a `TSIG-ALLOW-AXFR` value, present in PowerDNS but not recorded by DANS for the current TSIG mode period. DANS lists it and can detach or delete it, but never adopts it.
+_Avoid_: Orphan
 
 **Transfer key**:
-A TSIG key named in a zone's `TSIG-ALLOW-AXFR` metadata, allowing outbound zone transfers signed with it. Attachments are read live from PowerDNS, and a value naming no current key is unresolved.
+A TSIG key named in a zone's `TSIG-ALLOW-AXFR` metadata, allowing outbound zone transfers signed with it. Values are read live from PowerDNS; while the TSIG mode is on, each is a managed attachment, an unmanaged value, or a managed attachment missing upstream.
 _Avoid_: Zone key, DNSSEC key
 
 **Literal wildcard RRset**:

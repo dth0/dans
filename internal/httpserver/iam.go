@@ -622,7 +622,11 @@ func nullableString(value *string) nullable.Nullable[api.NullableString] {
 	if value == nil {
 		return nullable.NewNullNullable[api.NullableString]()
 	}
-	return nullable.NewNullableWithValue(api.NullableString(*value))
+	return nullableText(*value)
+}
+
+func nullableText(value string) nullable.Nullable[api.NullableString] {
+	return nullable.NewNullableWithValue(api.NullableString(value))
 }
 
 func nullableTimestamp(valid bool, value time.Time) nullable.Nullable[api.NullableTimestamp] {

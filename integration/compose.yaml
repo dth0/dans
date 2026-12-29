@@ -73,6 +73,9 @@ services:
       DANS_REDIS_URL: redis://toxiproxy:16379/0
       DANS_RATE_LIMIT_REDIS_TIMEOUT: 200ms
       DANS_RATE_LIMIT_POLICY_FILE: /dans/ratelimit/generous.json
+      # Lets the gate turn feature modes such as managed TSIG mode on; the
+      # modes themselves start off.
+      DANS_FEATURE_MODE_ALLOWED: "true"
     volumes:
       - ./ratelimit:/dans/ratelimit:ro
     ports:

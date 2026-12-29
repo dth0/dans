@@ -62,11 +62,15 @@ func fakeUpstream(t *testing.T, fake *fakePowerDNS) *upstream.Client {
 	return client
 }
 
-// newTSIGApplication serves one DANS instance backed by its own pool.
+// newTSIGApplication serves one DANS instance backed by its own pool, with
+// managed TSIG mode allowed.
 func newTSIGApplication(t *testing.T, pool *pgxpool.Pool, client *upstream.Client, logs io.Writer) *httptest.Server {
 	t.Helper()
 	store := database.NewStore(pool)
-	operations, err := NewDANSOperations(GeneratedConfig{Store: store, Upstream: client, UpstreamID: "default", MutationTimeout: 5 * time.Second, AuditFailures: &recordingAuditFailureReporter{}})
+	operations, err := NewDANSOperations(GeneratedConfig{
+		Store: store, Upstream: client, UpstreamID: "default", MutationTimeout: 5 * time.Second,
+		AuditFailures: &recordingAuditFailureReporter{}, FeatureModeAllowed: true,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +83,7 @@ func newTSIGApplication(t *testing.T, pool *pgxpool.Pool, client *upstream.Clien
 		Logger:   NewJSONLogger(logs, slog.LevelDebug), Authenticator: store, Schema: func(context.Context) error { return nil },
 		PowerDNSReady: func() bool { return true }, Health: health, Upstream: client, DANS: operations,
 		Mutations: store, Lifecycle: store, Denials: store, AuditFailures: &recordingAuditFailureReporter{},
-		LifecycleFailures: &recordingAuditFailureReporter{}, UpstreamID: "default", MutationTimeout: 5 * time.Second,
+		LifecycleFailures: &recordingAuditFailureReporter{}, TSIGRejections: store, UpstreamID: "default", MutationTimeout: 5 * time.Second,
 		BrowserSessions: &BrowserSessions{Store: store, DevelopmentHTTP: true},
 	})
 	if err != nil {
@@ -110,6 +114,13 @@ func operatorCall(server *httptest.Server, method, path, payload string) (int, s
 	return response.StatusCode, string(body)
 }
 
+func enableTSIGMode(t *testing.T, server *httptest.Server) {
+	t.Helper()
+	if status, body := operatorCall(server, http.MethodPost, "/api/v1/dans/tsig-mode/enable", ""); status != http.StatusOK || !strings.Contains(body, `"mode":"on"`) {
+		t.Fatalf("enable TSIG mode = %d %s", status, body)
+	}
+}
+
 func TestTSIGChangesSerializeAcrossInstances(t *testing.T) {
 	t.Parallel()
 	conn, dsn := benchtest.NewPostgres(t)
@@ -135,6 +146,7 @@ func TestTSIGChangesSerializeAcrossInstances(t *testing.T) {
 		t.Cleanup(pool.Close)
 		instances[index] = newTSIGApplication(t, pool, client, io.Discard)
 	}
+	enableTSIGMode(t, instances[0])
 	const base = "/api/v1/dans/servers/localhost"
 	send := func(instance int, method, path string, body ...string) func() int {
 		return func() int {
@@ -142,22 +154,30 @@ func TestTSIGChangesSerializeAcrossInstances(t *testing.T) {
 			return status
 		}
 	}
+	create := func(name string) {
+		t.Helper()
+		if status, body := operatorCall(instances[0], http.MethodPost, base+"/tsig-keys", `{"name":"`+name+`","description":"Managed"}`); status != http.StatusCreated {
+			t.Fatalf("create %s = %d %s", name, status, body)
+		}
+	}
 	waiting := func() bool {
 		return queryCount(t, conn, "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted") > 0
 	}
 
-	fake.addZone("a.example.", "first", "second")
+	create("first")
+	create("second")
+	fake.addZone("a.example.", "unmanaged")
 	first, second := overlapTSIGChanges(t, fake, waiting,
-		send(0, http.MethodDelete, "/zones/a.example./transfer-keys/first"),
-		send(1, http.MethodDelete, "/zones/a.example./transfer-keys/second"))
+		send(0, http.MethodPut, "/zones/a.example./transfer-keys/first"),
+		send(1, http.MethodPut, "/zones/a.example./transfer-keys/second"))
 	if first != http.StatusOK || second != http.StatusOK {
-		t.Errorf("detach statuses = %d, %d", first, second)
+		t.Errorf("attach statuses = %d, %d", first, second)
 	}
-	if got := fake.transferValues("a.example."); got != nil {
-		t.Errorf("a.example. TSIG-ALLOW-AXFR = %v, want both detachments applied", got)
+	if got := fake.transferValues("a.example."); !slices.Equal(got, []string{"unmanaged", "first", "second"}) {
+		t.Errorf("a.example. TSIG-ALLOW-AXFR = %v, want both attachments beside the unmanaged value", got)
 	}
 
-	fake.addKey("xfr-key", "hmac-sha256", "c2VjcmV0")
+	create("xfr-key")
 	fake.addZone("b.example.")
 	attached, deleted := overlapTSIGChanges(t, fake, waiting,
 		send(0, http.MethodPut, "/zones/b.example./transfer-keys/xfr-key"),
@@ -169,18 +189,15 @@ func TestTSIGChangesSerializeAcrossInstances(t *testing.T) {
 		t.Errorf("key present %v, b.example. TSIG-ALLOW-AXFR %v", fake.hasKey("xfr-key"), fake.transferValues("b.example."))
 	}
 
-	// The deletion pauses after PowerDNS removes the key and before its
-	// outcome removes the description by name.
-	fake.addKey("old-key", "hmac-sha256", "b2xk")
-	if status, body := operatorCall(instances[0], http.MethodPut, base+"/tsig-keys/old-key/description", `{"description":"Retiring"}`); status != http.StatusOK {
-		t.Fatalf("describe old-key = %d %s", status, body)
-	}
+	// The deletion holds the key's lock until its outcome is recorded, so
+	// the recreation starts after the old record is gone.
+	create("old-key")
 	hold := func() (<-chan struct{}, func()) { return fake.holdFirstResponse(isPowerDNSWrite) }
 	deleted, created := overlapHeldTSIGChanges(t, hold, waiting,
 		send(0, http.MethodDelete, "/tsig-keys/old-key"),
 		send(1, http.MethodPost, "/tsig-keys", `{"name":"old-key","description":"Replacement"}`))
-	if deleted != http.StatusNoContent || created != http.StatusCreated {
-		t.Errorf("delete = %d, recreate = %d, want 204 and 201", deleted, created)
+	if deleted != http.StatusOK || created != http.StatusCreated {
+		t.Errorf("delete = %d, recreate = %d, want 200 and 201", deleted, created)
 	}
 	if status, body := operatorCall(instances[0], http.MethodGet, base+"/tsig-keys/old-key", ""); status != http.StatusOK || !strings.Contains(body, `"description":"Replacement"`) {
 		t.Errorf("recreated key = %d %s, want the replacement description", status, body)
@@ -196,7 +213,7 @@ func TestTSIGChangesSerializeAcrossInstances(t *testing.T) {
 	}
 }
 
-func TestTSIGApplicationKeepsSecretsOutOfDatabaseLogsAndAudit(t *testing.T) {
+func TestTSIGApplicationKeepsSecretsOutOfLogsAndAudit(t *testing.T) {
 	t.Parallel()
 	conn, dsn := benchtest.NewPostgres(t)
 	if err := database.Migrate(t.Context(), conn); err != nil {
@@ -211,13 +228,14 @@ func TestTSIGApplicationKeepsSecretsOutOfDatabaseLogsAndAudit(t *testing.T) {
 	defer pool.Close()
 
 	fake := newFakePowerDNS(t, nil)
-	fake.addZone("example.org.")
+	fake.addZone("example.org.", "unmanaged-key")
 	logs := &syncLogBuffer{}
 	server := newTSIGApplication(t, pool, fakeUpstream(t, fake), logs)
 
-	plaintexts := []string{"dans-known-tsig-secret-material", "compat-known-tsig-secret-material"}
+	plaintexts := []string{"dans-known-tsig-secret-material", "rotated-known-tsig-secret-material", "compat-known-tsig-secret-material"}
 	secret := base64.StdEncoding.EncodeToString([]byte(plaintexts[0]))
-	compatSecret := base64.StdEncoding.EncodeToString([]byte(plaintexts[1]))
+	rotatedSecret := base64.StdEncoding.EncodeToString([]byte(plaintexts[1]))
+	compatSecret := base64.StdEncoding.EncodeToString([]byte(plaintexts[2]))
 	call := func(method, path, body string, want int) *http.Response {
 		t.Helper()
 		request, err := http.NewRequestWithContext(t.Context(), method, server.URL+path, strings.NewReader(body))
@@ -251,30 +269,72 @@ func TestTSIGApplicationKeepsSecretsOutOfDatabaseLogsAndAudit(t *testing.T) {
 	}
 	const base = "/api/v1/dans/servers/localhost"
 
+	call(http.MethodGet, base+"/tsig-keys", "", http.StatusConflict)
+	call(http.MethodPost, "/api/v1/dans/tsig-mode/enable", "", http.StatusOK)
+
 	createdResponse := call(http.MethodPost, base+"/tsig-keys", `{"name":"xfr-app","algorithm":"hmac-sha256","description":"site A","secret":"`+secret+`"}`, http.StatusCreated)
 	var created api.TSIGKeyCreated
 	decode(createdResponse, &created)
-	if created.Secret != secret || created.Id != "xfr-app." || !created.DescriptionRecorded || createdResponse.Header.Get("Cache-Control") != "no-store" {
+	if created.Secret != secret || created.Id != "xfr-app." || createdResponse.Header.Get("Cache-Control") != "no-store" || fake.secretOf("xfr-app") != secret {
 		t.Fatalf("created = %+v, Cache-Control %q", created, createdResponse.Header.Get("Cache-Control"))
+	}
+	rotatedResponse := call(http.MethodPost, base+"/tsig-keys/xfr-app./rotate", `{"secret":"`+rotatedSecret+`"}`, http.StatusOK)
+	var rotated api.TSIGKeySecret
+	decode(rotatedResponse, &rotated)
+	if rotated.Secret != rotatedSecret || rotatedResponse.Header.Get("Cache-Control") != "no-store" || fake.secretOf("xfr-app") != rotatedSecret {
+		t.Fatalf("rotated = %+v, upstream secret updated %t", rotated, fake.secretOf("xfr-app") == rotatedSecret)
 	}
 	revealedResponse := call(http.MethodPost, base+"/tsig-keys/xfr-app./reveal", "", http.StatusOK)
 	var revealed api.TSIGKeySecret
 	decode(revealedResponse, &revealed)
-	if revealed.Secret != secret || revealedResponse.Header.Get("Cache-Control") != "no-store" {
+	if revealed.Secret != rotatedSecret || revealedResponse.Header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("revealed = %+v, Cache-Control %q", revealed, revealedResponse.Header.Get("Cache-Control"))
 	}
 	call(http.MethodPut, base+"/zones/example.org./transfer-keys/xfr-app.", "", http.StatusOK)
-	call(http.MethodDelete, base+"/tsig-keys/xfr-app.", "", http.StatusConflict)
-	call(http.MethodDelete, base+"/zones/example.org./transfer-keys/xfr-app.", "", http.StatusOK)
-	call(http.MethodDelete, base+"/tsig-keys/xfr-app.", "", http.StatusNoContent)
-	call(http.MethodPost, "/api/v1/servers/localhost/tsigkeys", `{"name":"compat-app","algorithm":"hmac-sha256","key":"`+compatSecret+`"}`, http.StatusCreated)
-	call(http.MethodPut, base+"/tsig-keys/compat-app./description", `{"description":"created through PowerDNS"}`, http.StatusOK)
-	if count := queryCount(t, conn, "SELECT count(*) FROM tsig_key_descriptions"); count != 1 {
-		t.Fatalf("description rows = %d, want the described compatibility key", count)
+	if got := fake.transferValues("example.org."); !slices.Equal(got, []string{"unmanaged-key", "xfr-app"}) {
+		t.Fatalf("example.org. TSIG-ALLOW-AXFR = %v", got)
+	}
+	var stored string
+	if err := conn.QueryRow(t.Context(), "SELECT secret FROM tsig_managed_keys WHERE name = 'xfr-app.'").Scan(&stored); err != nil || stored != rotatedSecret {
+		t.Fatalf("stored secret matches the rotated one: %t, %v", stored == rotatedSecret, err)
+	}
+
+	// Drift reports the key PowerDNS lost without its secret; resync
+	// recreates it from the stored secret and leaves the unmanaged value.
+	fake.removeKey("xfr-app")
+	drift := call(http.MethodGet, base+"/tsig-keys/drift", "", http.StatusOK)
+	var report api.TSIGDriftReport
+	decode(drift, &report)
+	if len(report.Items) != 2 || report.Items[0].Status != api.TSIGDriftItemStatusMissingUpstream {
+		t.Fatalf("drift = %+v", report.Items)
+	}
+	resynced := call(http.MethodPost, base+"/tsig-keys/resync", "", http.StatusOK)
+	var result api.TSIGResyncResult
+	decode(resynced, &result)
+	if len(result.Applied) != 1 || len(result.Failed) != 0 || fake.secretOf("xfr-app") != rotatedSecret {
+		t.Fatalf("resync = %+v, upstream secret restored %t", result, fake.secretOf("xfr-app") == rotatedSecret)
+	}
+	if got := fake.transferValues("example.org."); !slices.Equal(got, []string{"unmanaged-key", "xfr-app"}) {
+		t.Fatalf("example.org. TSIG-ALLOW-AXFR after resync = %v", got)
+	}
+
+	call(http.MethodPost, "/api/v1/servers/localhost/tsigkeys", `{"name":"compat-app","algorithm":"hmac-sha256","key":"`+compatSecret+`"}`, http.StatusConflict)
+	if fake.hasKey("compat-app") {
+		t.Fatal("the PowerDNS-compatible create reached PowerDNS while the mode is on")
+	}
+
+	deletedResponse := call(http.MethodDelete, base+"/tsig-keys/xfr-app.", "", http.StatusOK)
+	var deleted api.TSIGKeyDeleted
+	decode(deletedResponse, &deleted)
+	if len(deleted.Detached) != 1 || deleted.Detached[0].Id != "example.org." || fake.hasKey("xfr-app") {
+		t.Fatalf("deleted = %+v, upstream key remains %t", deleted, fake.hasKey("xfr-app"))
+	}
+	if got := fake.transferValues("example.org."); !slices.Equal(got, []string{"unmanaged-key"}) {
+		t.Fatalf("example.org. TSIG-ALLOW-AXFR after delete = %v", got)
 	}
 
 	var leaks []string
-	needles := []string{secret, compatSecret}
+	needles := []string{secret, rotatedSecret, compatSecret}
 	for _, plaintext := range plaintexts {
 		needles = append(needles, plaintext, hex.EncodeToString([]byte(plaintext)))
 	}
@@ -286,6 +346,7 @@ func TestTSIGApplicationKeepsSecretsOutOfDatabaseLogsAndAudit(t *testing.T) {
 		}
 	}
 
+	// The deleted key's row was the only place holding a secret.
 	tables, err := conn.Query(t.Context(), `SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'`)
 	if err != nil {
 		t.Fatal(err)
@@ -321,14 +382,17 @@ func TestTSIGApplicationKeepsSecretsOutOfDatabaseLogsAndAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("audit export", string(exported))
-	for _, action := range []string{"dans.tsig_key.create", "dans.tsig_key.reveal", "dans.zone_transfer_key.attach", "dans.zone_transfer_key.detach", "dans.tsig_key.delete", "powerdns.tsig_key.create"} {
+	for _, action := range []string{
+		"dans.tsig_mode.enable", "dans.tsig_key.create", "dans.tsig_key.rotate", "dans.tsig_key.reveal", "dans.zone_transfer_key.attach",
+		"dans.tsig_key.resync", "dans.powerdns_tsig_write.rejected", "dans.zone_transfer_key.detach", "dans.tsig_key.delete",
+	} {
 		if !strings.Contains(string(exported), `"`+action+`"`) {
 			t.Errorf("audit export lacks %s", action)
 		}
 	}
 
 	logged := logs.String()
-	if strings.Count(logged, "\n") < 7 {
+	if strings.Count(logged, "\n") < 10 {
 		t.Fatalf("access log has too few lines to be meaningful:\n%s", logged)
 	}
 	check("access log", logged)

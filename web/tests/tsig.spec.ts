@@ -2,29 +2,74 @@ import { test, expect, type Page } from "@playwright/test";
 
 const base = "/dans/servers/localhost/tsig-keys";
 const zoneBase = "/dans/servers/localhost/zones/";
-const secret = "c3ludGhldGljLXRzaWctc2VjcmV0";
-const key = (id: string, status = "described") => ({
+// Fake secrets that only this fixture uses.
+const secret = "dGVzdC1vbmx5LXNlY3JldA==";
+const rotated = "cm90YXRlZC10ZXN0LXNlY3JldA==";
+const gate =
+  "this instance's configuration does not allow enabling feature modes (feature_mode_allowed)";
+const key = (id: string, status = "managed") => ({
   id,
   name: id,
-  algorithm: status === "orphaned" ? null : "hmac-sha256",
+  algorithm: status === "managed" ? "hmac-sha256" : "hmac-sha512",
   status,
-  description: status === "undescribed" ? null : "Secondary transfers",
-  description_created_by: "operator",
-  description_created_at: "2026-01-01T00:00:00Z",
-  description_updated_by: "operator",
-  description_updated_at: "2026-01-01T00:00:00Z",
+  description: status === "managed" ? "Secondary transfers" : null,
+  created_by: status === "managed" ? "operator" : null,
+  created_at: status === "managed" ? "2026-01-01T00:00:00Z" : null,
+  updated_by: status === "managed" ? "operator" : null,
+  updated_at: status === "managed" ? "2026-01-01T00:00:00Z" : null,
+});
+const transferValue = (
+  value: string,
+  status: string,
+  detach_id: string | null = value.toLowerCase(),
+) => ({
+  value,
+  status,
+  key_id: status === "unmanaged" ? null : detach_id,
+  detach_id,
+  name: status === "unmanaged" ? null : value,
+  algorithm: status === "unmanaged" ? null : "hmac-sha256",
+  description: status === "unmanaged" ? null : "Secondary transfers",
+});
+const driftItem = (
+  kind: string,
+  status: string,
+  fields: Record<string, string | null>,
+) => ({
+  kind,
+  status,
+  key_id: null,
+  key_name: null,
+  algorithm: null,
+  upstream_algorithm: null,
+  zone_id: null,
+  zone_name: null,
+  value: null,
+  ...fields,
 });
 async function fixture(
   page: Page,
   options: {
     operator?: boolean;
+    mode?: "on" | "off";
+    gateAllowed?: boolean;
     unknownCreate?: boolean;
-    descriptionRecorded?: boolean;
-    detachFailure?: boolean;
-    references?: boolean;
+    // Answers for the next key creations, in order, before they succeed.
+    createFailures?: { status: number; body: unknown }[];
     unknownAttach?: boolean;
-    deleteFailure?: { status: number; error: string };
+    deleteFailure?: { status: number; body: unknown };
+    driftFailure?: boolean;
+    driftHold?: Promise<void>;
     transfer?: any[];
+    // Each transfer-key list read waits for the next hold, answering with the
+    // list as it was when the request arrived.
+    transferHolds?: Promise<void>[];
+    transferFailing?: boolean;
+    // Raw 200 bodies for a mode switch and a key deletion.
+    rawSwitch?: string;
+    deleteRaw?: string;
+    // Read on each request, so a test can change it after loading.
+    modeFailing?: boolean;
   } = {},
 ) {
   const requests: {
@@ -33,28 +78,35 @@ async function fixture(
     query: URLSearchParams;
     body: any;
   }[] = [];
-  let keys = [
-    key("alpha."),
-    key("external.", "undescribed"),
-    key("orphan.", "orphaned"),
+  let mode = options.mode || "on",
+    epoch = 1;
+  let keys = [key("alpha."), key("external.", "unmanaged")];
+  const references = [
+    { id: "one.", name: "one." },
+    { id: "two.", name: "two." },
   ];
-  let references = options.references
-    ? [
-        { id: "one.", name: "one." },
-        { id: "two.", name: "two." },
-      ]
-    : [];
   let transfer: any[] = options.transfer || [
-    {
-      value: "Ghost-Key",
-      status: "unresolved",
-      key_id: null,
-      detach_id: "ghost-key.",
-      name: null,
-      algorithm: null,
-      description: null,
-    },
+    transferValue("Ghost-Key", "unmanaged"),
   ];
+  const drift = [
+    driftItem("key", "secret_mismatch", {
+      key_id: "alpha.",
+      key_name: "alpha.",
+      algorithm: "hmac-sha256",
+    }),
+    driftItem("key", "unmanaged", {
+      key_id: "external.",
+      key_name: "external.",
+      algorithm: "hmac-sha512",
+    }),
+  ];
+  const modeBody = () => ({
+    mode,
+    epoch,
+    enable_allowed: options.gateAllowed !== false,
+    changed_by: epoch > 1 ? "operator" : null,
+    changed_at: epoch > 1 ? "2026-03-01T12:00:00Z" : null,
+  });
   await page.route("**/api/v1/**", async (route) => {
     const req = route.request(),
       url = new URL(req.url()),
@@ -68,7 +120,8 @@ async function fixture(
         contentType: "application/json",
         body: JSON.stringify(body),
       });
-    const empty = () => route.fulfill({ status: 204 });
+    const raw = (body: string) =>
+      route.fulfill({ status: 200, contentType: "application/json", body });
     if (path === "/dans/me")
       return reply({
         id: "operator",
@@ -83,9 +136,39 @@ async function fixture(
       return reply([{ id: "one.", name: "one.", kind: "Native" }]);
     if (path.endsWith("/rrsets"))
       return reply({ items: [], next_cursor: null, state: "ready" });
+    if (path === "/dans/tsig-mode")
+      return options.modeFailing
+        ? reply({ error: "service unavailable" }, 503)
+        : reply(modeBody());
+    if (path === "/dans/tsig-mode/enable") {
+      if (options.gateAllowed === false)
+        return reply({ error: "forbidden", errors: [gate] }, 403);
+      const changed = mode !== "on";
+      if (changed) {
+        mode = "on";
+        epoch++;
+      }
+      if (options.rawSwitch !== undefined) return raw(options.rawSwitch);
+      return reply({ ...modeBody(), changed });
+    }
+    if (path === "/dans/tsig-mode/disable") {
+      const changed = mode !== "off";
+      mode = "off";
+      return reply({ ...modeBody(), changed });
+    }
+    if (
+      mode === "off" &&
+      (path.startsWith(base) || path.includes("/transfer-keys"))
+    )
+      return reply(
+        { error: "conflict", errors: ["managed TSIG mode is disabled"] },
+        409,
+      );
     if (path === base) {
       if (method === "POST") {
         if (options.unknownCreate) return route.abort();
+        const failure = options.createFailures?.shift();
+        if (failure) return reply(failure.body, failure.status);
         keys.push({ ...key(body.name), description: body.description });
         return reply(
           {
@@ -93,9 +176,7 @@ async function fixture(
             name: body.name,
             algorithm: body.algorithm,
             secret,
-            description:
-              options.descriptionRecorded === false ? null : body.description,
-            description_recorded: options.descriptionRecorded !== false,
+            description: body.description,
           },
           201,
         );
@@ -108,6 +189,24 @@ async function fixture(
         next_cursor: later ? null : "opaque-page-two",
       });
     }
+    if (path === base + "/drift") {
+      await options.driftHold;
+      if (options.driftFailure)
+        return reply(
+          {
+            error: "service unavailable",
+            errors: ["the drift read did not complete; retry later"],
+          },
+          503,
+        );
+      return reply({ items: drift });
+    }
+    if (path === base + "/resync")
+      return reply({
+        applied: drift.filter((item) => item.status !== "unmanaged"),
+        failed: [],
+        error: null,
+      });
     if (path.endsWith("/reveal"))
       return reply({
         id: "alpha.",
@@ -115,65 +214,85 @@ async function fixture(
         algorithm: "hmac-sha256",
         secret,
       });
-    if (path.endsWith("/usage"))
+    if (path.endsWith("/rotate"))
       return reply({
         id: "alpha.",
         name: "alpha.",
-        zones: [
-          { id: "one.", name: "one." },
-          { id: "two.", name: "two." },
-        ],
+        algorithm: "hmac-sha256",
+        secret: rotated,
       });
+    if (path.endsWith("/usage"))
+      return reply({ id: "alpha.", name: "alpha.", zones: references });
     if (path.endsWith("/description")) {
       const id = decodeURIComponent(
         path.slice(base.length + 1, -"/description".length),
       );
-      if (method === "DELETE") {
-        keys = keys.filter((item) => item.id !== id);
-        return empty();
-      }
       keys = keys.map((item) =>
-        item.id === id
-          ? { ...item, status: "described", description: body.description }
-          : item,
+        item.id === id ? { ...item, description: body.description } : item,
       );
       return reply(keys.find((item) => item.id === id));
     }
     if (path.startsWith(base + "/") && method === "DELETE") {
-      if (references.length)
-        return reply({ error: "Key is referenced", zones: references }, 409);
       if (options.deleteFailure)
-        return reply(
-          { error: options.deleteFailure.error },
-          options.deleteFailure.status,
-        );
-      keys = keys.filter(
-        (item) => item.id !== decodeURIComponent(path.slice(base.length + 1)),
-      );
-      return empty();
+        return reply(options.deleteFailure.body, options.deleteFailure.status);
+      const id = decodeURIComponent(path.slice(base.length + 1));
+      const deleted = keys.find((item) => item.id === id);
+      keys = keys.filter((item) => item.id !== id);
+      if (options.deleteRaw !== undefined) return raw(options.deleteRaw);
+      return reply({
+        id,
+        name: id,
+        status: deleted?.status ?? "managed",
+        detached: references,
+      });
     }
     if (path.startsWith(zoneBase) && path.includes("/transfer-keys")) {
       const zone = decodeURIComponent(
         path.slice(zoneBase.length).split("/")[0],
       );
-      if (method === "GET") return reply({ zone_id: zone, items: transfer });
+      const missing = () =>
+        transfer
+          .filter((item) => item.status === "missing_upstream")
+          .map((item) =>
+            driftItem("attachment", "missing_upstream", {
+              key_id: item.key_id,
+              key_name: item.name,
+              algorithm: item.algorithm,
+              zone_id: zone,
+              zone_name: zone,
+              value: item.value,
+            }),
+          );
+      if (path.endsWith("/transfer-keys/drift"))
+        return reply({ items: missing() });
+      if (path.endsWith("/transfer-keys/resync")) {
+        const applied = missing();
+        transfer = transfer.map((item) =>
+          item.status === "missing_upstream"
+            ? { ...item, status: "managed" }
+            : item,
+        );
+        return reply({ applied, failed: [], error: null });
+      }
+      if (method === "GET") {
+        if (options.transferFailing)
+          return reply(
+            {
+              error: "service unavailable",
+              errors: ["transfer list unavailable"],
+            },
+            503,
+          );
+        const items = [...transfer];
+        await options.transferHolds?.shift();
+        return reply({ zone_id: zone, items });
+      }
       const id = decodeURIComponent(path.split("/").at(-1)!);
-      if (method === "DELETE") {
-        if (options.detachFailure && zone === "two.")
-          return reply({ error: "detach failed" }, 502);
-        references = references.filter((item) => item.id !== zone);
+      if (method === "DELETE")
         transfer = transfer.filter((item) => item.detach_id !== id);
-      } else {
+      else {
         if (options.unknownAttach) return route.abort();
-        transfer.push({
-          value: id,
-          status: "resolved",
-          key_id: id,
-          detach_id: id,
-          name: id,
-          algorithm: "hmac-sha256",
-          description: "Secondary transfers",
-        });
+        transfer.push(transferValue(id, "managed", id));
       }
       return reply({ zone_id: zone, items: transfer });
     }
@@ -197,48 +316,142 @@ async function choose(page: Page, label: string, option: string) {
   await page.getByRole("option", { name: option, exact: true }).click();
 }
 const deleteUnknown = /The key may or may not have been deleted/;
-const deleteRefused = /This request did not delete the key/;
-async function openDelete(page: Page) {
+const deleteRefused = /The key still exists/;
+async function openDelete(page: Page, name = "alpha.") {
   await page
-    .getByRole("button", { name: "Delete alpha.", exact: true })
+    .getByRole("button", { name: "Delete " + name, exact: true })
     .click();
   await expect(
-    page.getByText(/Secondaries using this key will lose transfer access/),
+    page.getByText(/Secondaries using this key lose transfer access/),
   ).toBeVisible();
+  const zones = page.getByRole("list", { name: "Zones to detach" });
+  await expect(zones.getByRole("link", { name: "one." })).toBeVisible();
+  await expect(zones.getByRole("link", { name: "two." })).toBeVisible();
   await page
     .getByRole("button", { name: "Confirm delete key", exact: true })
     .click();
 }
+async function openZone(page: Page) {
+  await page.evaluate(() => {
+    location.hash = "#/zones/one.";
+  });
+  await expect(
+    page.getByRole("heading", { name: "Transfer keys", exact: true }),
+  ).toBeVisible();
+}
 
-test("TSIG list searches and pages; describes external keys, removes orphans, and shows live usage", async ({
+test("with the mode off, TSIG views are disabled until an operator enables the mode", async ({
   page,
 }) => {
-  const requests = await fixture(page);
-  await expect(page.getByText("No description", { exact: true })).toBeVisible();
+  const requests = await fixture(page, { mode: "off" });
   await expect(
-    page.getByText("Orphaned description", { exact: true }),
+    page.getByText("Managed TSIG mode is disabled", { exact: true }),
   ).toBeVisible();
+  await expect(page.getByText("alpha.", { exact: true })).toHaveCount(0);
+  await page.evaluate(() => {
+    location.hash = "#/zones/one.";
+  });
+  await expect(
+    page.getByRole("heading", { name: "one.", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Transfer keys", exact: true }),
+  ).toHaveCount(0);
+  expect(
+    requests.filter(
+      (r) => r.path.startsWith(base) || r.path.includes("/transfer-keys"),
+    ),
+  ).toHaveLength(0);
+  await page.evaluate(() => {
+    location.hash = "#/tsig-keys";
+  });
   await page
-    .getByRole("button", { name: "Edit description external.", exact: true })
+    .getByRole("button", { name: "Enable managed TSIG mode", exact: true })
     .click();
+  await expect(page.getByText(/Managed keys start empty/)).toBeVisible();
+  await expect(page.getByText(/writes will be rejected/)).toBeVisible();
+  expect(mutations(requests)).toHaveLength(0);
   await page
-    .getByRole("textbox", { name: "Description", exact: true })
-    .fill("Created outside DANS");
-  await page.getByRole("button", { name: "Save description" }).click();
+    .getByRole("dialog")
+    .getByRole("button", { name: "Enable managed TSIG mode", exact: true })
+    .click();
   await expect(
-    page.getByText("Created outside DANS", { exact: true }),
+    page.getByText(/Managed TSIG mode is on · epoch 2/),
+  ).toBeVisible();
+  await expect(page.getByText("alpha.", { exact: true })).toBeVisible();
+  expect(mutations(requests).map((r) => r.method + " " + r.path)).toEqual([
+    "POST /dans/tsig-mode/enable",
+  ]);
+});
+
+test("enabling refused by configuration says the deployment does not allow the mode", async ({
+  page,
+}) => {
+  const requests = await fixture(page, { mode: "off", gateAllowed: false });
+  await expect(
+    page.getByText(
+      /This instance's configuration does not allow enabling feature modes such as managed TSIG mode \(feature_mode_allowed\)/,
+    ),
   ).toBeVisible();
   await page
-    .getByRole("button", {
-      name: "Remove orphaned description orphan.",
-      exact: true,
-    })
+    .getByRole("button", { name: "Enable managed TSIG mode", exact: true })
     .click();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Remove orphaned description", exact: true })
+    .getByRole("button", { name: "Enable managed TSIG mode", exact: true })
     .click();
-  await expect(page.getByText("orphan.", { exact: true })).toHaveCount(0);
+  await expect(
+    page.getByText(
+      /The deployment configuration does not allow enabling feature modes such as managed TSIG mode\. A platform operator must set feature_mode_allowed/,
+    ),
+  ).toBeVisible();
+  await expect(page.getByText(/Managed TSIG mode is off/)).toBeVisible();
+  expect(mutations(requests)).toHaveLength(1);
+});
+
+test("disabling the mode hides the key list", async ({ page }) => {
+  const requests = await fixture(page);
+  await expect(page.getByText("alpha.", { exact: true })).toBeVisible();
+  await page
+    .getByRole("button", { name: "Disable managed TSIG mode", exact: true })
+    .click();
+  await expect(page.getByText(/turning the mode back on starts empty/)).toBeVisible();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Disable managed TSIG mode", exact: true })
+    .click();
+  await expect(
+    page.getByText("Managed TSIG mode is disabled", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("alpha.", { exact: true })).toHaveCount(0);
+  expect(mutations(requests).map((r) => r.path)).toEqual([
+    "/dans/tsig-mode/disable",
+  ]);
+});
+
+test("TSIG list marks managed and unmanaged keys, offers unmanaged keys only usage and delete, and pages", async ({
+  page,
+}) => {
+  const requests = await fixture(page);
+  await expect(page.getByText("Managed", { exact: true })).toBeVisible();
+  await expect(page.getByText("Unmanaged", { exact: true })).toBeVisible();
+  for (const action of ["Edit description", "Rotate", "Reveal"])
+    await expect(
+      page.getByRole("button", { name: action + " external.", exact: true }),
+    ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Delete external.", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Edit description alpha.", exact: true })
+    .click();
+  await page
+    .getByRole("textbox", { name: "Description", exact: true })
+    .fill("Primary transfers");
+  await page.getByRole("button", { name: "Save description" }).click();
+  await expect(
+    page.getByText("Primary transfers", { exact: true }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Usage alpha.", exact: true }).click();
   await expect(
     page.getByRole("dialog").getByRole("link", { name: "two.", exact: true }),
@@ -256,10 +469,10 @@ test("TSIG list searches and pages; describes external keys, removes orphans, an
   expect(requests.some((r) => r.query.get("name_prefix") === "Zu")).toBe(true);
 });
 
-test("TSIG creation shows secret once, clears supplied input, and reports missing description", async ({
+test("TSIG creation shows a generated secret once and leaves metadata only", async ({
   page,
 }) => {
-  const requests = await fixture(page, { descriptionRecorded: false });
+  const requests = await fixture(page);
   await page
     .getByRole("button", { name: "Create TSIG key", exact: true })
     .click();
@@ -290,18 +503,13 @@ test("TSIG creation shows secret once, clears supplied input, and reports missin
   await expect(
     page.getByRole("button", { name: "Copy secret", exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByText(/The key exists, but its description was not stored/),
-  ).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
   await expect(page.getByText(secret, { exact: true })).toHaveCount(0);
   expect(mutations(requests).filter((r) => r.path === base)).toHaveLength(1);
   expect(mutations(requests)[0].body).not.toHaveProperty("secret");
 });
 
-test("TSIG supplied secret is sent once; closing the successful view leaves metadata only", async ({
-  page,
-}) => {
+test("TSIG supplied secret is sent once", async ({ page }) => {
   const requests = await fixture(page);
   await page
     .getByRole("button", { name: "Create TSIG key", exact: true })
@@ -344,6 +552,66 @@ test("uncertain TSIG creation is reported without resubmission", async ({
     page.getByRole("button", { name: "Create key", exact: true }),
   ).toBeDisabled();
   expect(mutations(requests)).toHaveLength(1);
+});
+
+for (const [status, detail] of [
+  [502, "PowerDNS returned status 500"],
+  [503, "another TSIG change is in progress; retry later"],
+] as const)
+  test(`a TSIG creation refused with ${status} keeps the dialog open for a retry`, async ({
+    page,
+  }) => {
+    const requests = await fixture(page, {
+      createFailures: [
+        {
+          status,
+          body: {
+            error: status === 502 ? "bad gateway" : "service unavailable",
+            errors: [detail],
+          },
+        },
+      ],
+    });
+    await page
+      .getByRole("button", { name: "Create TSIG key", exact: true })
+      .click();
+    await page
+      .getByRole("textbox", { name: "Key name", exact: true })
+      .fill("retried.");
+    await page
+      .getByRole("textbox", { name: "Description", exact: true })
+      .fill("Retried");
+    const create = page.getByRole("button", { name: "Create key", exact: true });
+    await create.click();
+    await expect(page.getByText(new RegExp(detail))).toBeVisible();
+    await expect(page.getByText(/Outcome unknown/)).toHaveCount(0);
+    await expect(create).toBeEnabled();
+    await create.click();
+    await expect(page.getByText(secret, { exact: true })).toBeVisible();
+    expect(mutations(requests)).toHaveLength(2);
+  });
+
+test("rotation warns, sends one request, and shows the new secret once", async ({
+  page,
+}) => {
+  const requests = await fixture(page);
+  const listReads = () =>
+    requests.filter((r) => r.method === "GET" && r.path === base).length;
+  await page.getByRole("button", { name: "Rotate alpha.", exact: true }).click();
+  await expect(
+    page.getByText(/lose transfer access until they receive the new secret/),
+  ).toBeVisible();
+  expect(mutations(requests)).toHaveLength(0);
+  const readsBefore = listReads();
+  await page.getByRole("button", { name: "Rotate secret", exact: true }).click();
+  await expect(page.getByText(rotated, { exact: true })).toBeVisible();
+  // The key's update time and drift status changed, so the table reloads.
+  await expect.poll(listReads).toBeGreaterThan(readsBefore);
+  await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+  await expect(page.getByText(rotated, { exact: true })).toHaveCount(0);
+  expect(mutations(requests).map((r) => [r.method, r.path, r.body])).toEqual([
+    ["POST", base + "/alpha./rotate", null],
+  ]);
 });
 
 test("audited reveal clears on close and navigation and never persists secret material", async ({
@@ -405,142 +673,142 @@ test("audited reveal clears on close and navigation and never persists secret ma
   await page.evaluate(() => navigator.clipboard.writeText(""));
 });
 
-test("referenced deletion shows two zones and no hidden cascading mutations", async ({
+test("deletion lists the zones to detach, sends one request, and shows the detached zones", async ({
   page,
 }) => {
-  const requests = await fixture(page, { references: true });
+  const requests = await fixture(page);
   await openDelete(page);
-  await expect(
-    page.getByRole("dialog").getByRole("link", { name: "one.", exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("dialog").getByRole("link", { name: "two.", exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Detach from all and delete" }),
-  ).toBeVisible();
+  await expect(page.getByText("alpha. was deleted.")).toBeVisible();
+  const detached = page.getByRole("list", { name: "Detached zones" });
+  await expect(detached.getByRole("link", { name: "one." })).toBeVisible();
+  await expect(detached.getByRole("link", { name: "two." })).toBeVisible();
   expect(mutations(requests).map((r) => r.method + " " + r.path)).toEqual([
     "DELETE " + base + "/alpha.",
   ]);
 });
 
-test("partial detach failure retains progress, stops, never retries or deletes", async ({
+test("a deletion that fails partway shows the detached and failed zones and offers no retry", async ({
   page,
 }) => {
   const requests = await fixture(page, {
-    references: true,
-    detachFailure: true,
+    deleteFailure: {
+      status: 502,
+      body: {
+        error: "bad gateway: PowerDNS returned status 500",
+        detached: [{ id: "one.", name: "one." }],
+        failed: [{ id: "two.", name: "two." }],
+      },
+    },
   });
   await openDelete(page);
-  await page
-    .getByRole("button", { name: "Detach from all and delete" })
-    .click();
-  expect(mutations(requests)).toHaveLength(1);
-  await page
-    .getByRole("button", { name: "Confirm detach from one.", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "Detach transfer key", exact: true })
-    .click();
-  await expect(page.getByText("one.: Detached", { exact: true })).toBeVisible();
-  await page
-    .getByRole("button", { name: "Confirm detach from two.", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "Detach transfer key", exact: true })
-    .click();
-  await expect(page.getByText(/two\.: Failed: Outcome unknown/)).toBeVisible();
-  await expect(page.getByText(/Detach flow stopped/)).toBeVisible();
+  await expect(page.getByText(deleteRefused)).toBeVisible();
+  await expect(page.getByText(deleteUnknown)).toHaveCount(0);
+  await expect(page.getByText(/Outcome unknown/)).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "Review deletion again" }),
-  ).toHaveCount(0);
+    page
+      .getByRole("list", { name: "Detached zones" })
+      .getByRole("link", { name: "one." }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("list", { name: "Failed zones" })
+      .getByRole("link", { name: "two." }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Confirm delete key", exact: true }),
+  ).toBeDisabled();
   expect(mutations(requests).map((r) => r.method + " " + r.path)).toEqual([
     "DELETE " + base + "/alpha.",
-    "DELETE " + zoneBase + "one./transfer-keys/alpha.",
-    "DELETE " + zoneBase + "two./transfer-keys/alpha.",
   ]);
 });
 
-test("successful detach flow requires a new deletion confirmation", async ({
-  page,
-}) => {
-  const requests = await fixture(page, { references: true });
-  await openDelete(page);
-  await page
-    .getByRole("button", { name: "Detach from all and delete" })
-    .click();
-  for (const zone of ["one.", "two."]) {
-    await page
-      .getByRole("button", { name: "Confirm detach from " + zone, exact: true })
-      .click();
-    await page
-      .getByRole("button", { name: "Detach transfer key", exact: true })
-      .click();
-    await expect(
-      page.getByText(zone + ": Detached", { exact: true }),
-    ).toBeVisible();
-  }
-  expect(
-    mutations(requests).filter((r) => r.path === base + "/alpha."),
-  ).toHaveLength(1);
-  await page.getByRole("button", { name: "Review deletion again" }).click();
-  expect(
-    mutations(requests).filter((r) => r.path === base + "/alpha."),
-  ).toHaveLength(1);
-  await page
-    .getByRole("button", { name: "Confirm delete key", exact: true })
-    .click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(
-    mutations(requests).filter((r) => r.path === base + "/alpha."),
-  ).toHaveLength(2);
-});
-
-test("a failed final deletion after detaching offers no second delete", async ({
+test("a deletion with an unknown outcome says the key may or may not exist", async ({
   page,
 }) => {
   const requests = await fixture(page, {
-    references: true,
-    deleteFailure: { status: 500, error: "delete failed" },
+    deleteFailure: {
+      status: 504,
+      body: {
+        error: "gateway timeout",
+        detached: [
+          { id: "one.", name: "one." },
+          { id: "two.", name: "two." },
+        ],
+        failed: [],
+      },
+    },
   });
   await openDelete(page);
-  await page
-    .getByRole("button", { name: "Detach from all and delete" })
-    .click();
-  for (const zone of ["one.", "two."]) {
-    await page
-      .getByRole("button", { name: "Confirm detach from " + zone, exact: true })
-      .click();
-    await page
-      .getByRole("button", { name: "Detach transfer key", exact: true })
-      .click();
-    await expect(
-      page.getByText(zone + ": Detached", { exact: true }),
-    ).toBeVisible();
-  }
-  await page.getByRole("button", { name: "Review deletion again" }).click();
-  await page
-    .getByRole("button", { name: "Confirm delete key", exact: true })
-    .click();
-  await expect(page.getByText(/Outcome unknown/)).toBeVisible();
   await expect(page.getByText(deleteUnknown)).toBeVisible();
   await expect(page.getByText(deleteRefused)).toHaveCount(0);
-  await expect(page.getByText(/did not succeed/)).toHaveCount(0);
   await expect(
     page.getByText(/Inspect live state and start a new action/),
   ).toBeVisible();
-  for (const name of [
-    "Review deletion again",
-    "Confirm delete key",
-    "Detach from all and delete",
-  ])
-    await expect(page.getByRole("button", { name })).toHaveCount(0);
+  expect(mutations(requests)).toHaveLength(1);
+});
+
+test("a deletion whose zone detach has an unknown outcome says the key still exists", async ({
+  page,
+}) => {
+  const requests = await fixture(page, {
+    deleteFailure: {
+      status: 504,
+      body: {
+        error: "gateway timeout",
+        detached: [{ id: "one.", name: "one." }],
+        failed: [{ id: "two.", name: "two." }],
+      },
+    },
+  });
+  await openDelete(page);
   await expect(
-    page.getByRole("button", { name: /^Confirm detach from/ }),
-  ).toHaveCount(0);
-  expect(
-    mutations(requests).filter((r) => r.path === base + "/alpha."),
-  ).toHaveLength(2);
+    page.getByText(
+      /The key still exists\. Whether the failed zone was detached is unknown\./,
+    ),
+  ).toBeVisible();
+  await expect(page.getByText(deleteUnknown)).toHaveCount(0);
+  await expect(
+    page
+      .getByRole("list", { name: "Failed zones" })
+      .getByRole("link", { name: "two." }),
+  ).toBeVisible();
+  expect(mutations(requests)).toHaveLength(1);
+});
+
+test("a deletion refused after partial progress shows the detached zones as definite", async ({
+  page,
+}) => {
+  const requests = await fixture(page, {
+    deleteFailure: {
+      status: 503,
+      body: {
+        error:
+          "service unavailable: could not read the transfer keys of zone two.; nothing was written to it",
+        detached: [{ id: "one.", name: "one." }],
+        failed: [{ id: "two.", name: "two." }],
+      },
+    },
+  });
+  await openDelete(page);
+  await expect(page.getByText(deleteRefused)).toBeVisible();
+  await expect(page.getByText(/Outcome unknown/)).toHaveCount(0);
+  await expect(
+    page
+      .getByRole("list", { name: "Detached zones" })
+      .getByRole("link", { name: "one." }),
+  ).toBeVisible();
+  expect(mutations(requests)).toHaveLength(1);
+});
+
+test("a deletion of a key that no longer exists says so", async ({ page }) => {
+  const requests = await fixture(page, {
+    deleteFailure: { status: 404, body: { error: "not found" } },
+  });
+  await openDelete(page);
+  await expect(page.getByText(/The key no longer exists/)).toBeVisible();
+  await expect(page.getByText(deleteRefused)).toHaveCount(0);
+  await expect(page.getByText(deleteUnknown)).toHaveCount(0);
+  expect(mutations(requests)).toHaveLength(1);
 });
 
 test("deletion refused for an incomplete reference scan shows the server detail", async ({
@@ -549,7 +817,10 @@ test("deletion refused for an incomplete reference scan shows the server detail"
   const requests = await fixture(page, {
     deleteFailure: {
       status: 503,
-      error: "the zone reference scan did not complete; retry later",
+      body: {
+        error: "service unavailable",
+        errors: ["the zone reference scan did not complete; retry later"],
+      },
     },
   });
   await openDelete(page);
@@ -558,53 +829,117 @@ test("deletion refused for an incomplete reference scan shows the server detail"
   ).toBeVisible();
   await expect(page.getByText(/Outcome unknown/)).toHaveCount(0);
   await expect(page.getByText(deleteRefused)).toBeVisible();
-  await expect(page.getByText(deleteUnknown)).toHaveCount(0);
   expect(mutations(requests).map((r) => r.method + " " + r.path)).toEqual([
     "DELETE " + base + "/alpha.",
   ]);
 });
 
-test("a definitely refused deletion says the key was not deleted and offers no further delete", async ({
-  page,
-}) => {
-  const requests = await fixture(page, {
-    deleteFailure: { status: 422, error: "invalid TSIG key" },
-  });
-  await openDelete(page);
-  await expect(page.getByText(/invalid TSIG key/)).toBeVisible();
-  await expect(page.getByText(deleteRefused)).toBeVisible();
-  await expect(
-    page.getByText(/Inspect live state and start a new action/),
-  ).toBeVisible();
-  await expect(page.getByText(/Outcome unknown/)).toHaveCount(0);
-  await expect(page.getByText(deleteUnknown)).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "Confirm delete key", exact: true }),
-  ).toBeDisabled();
-  for (const name of ["Review deletion again", "Detach from all and delete"])
-    await expect(page.getByRole("button", { name })).toHaveCount(0);
+test("an unmanaged key can be deleted", async ({ page }) => {
+  const requests = await fixture(page);
+  await openDelete(page, "external.");
+  await expect(page.getByText("external. was deleted.")).toBeVisible();
   expect(mutations(requests).map((r) => r.method + " " + r.path)).toEqual([
-    "DELETE " + base + "/alpha.",
+    "DELETE " + base + "/external.",
   ]);
 });
 
-test("transfer picker searches beyond first page, saves once, and detach preserves unresolved values", async ({
+test("drift lists differences without secrets and resync reports what was applied", async ({
   page,
 }) => {
   const requests = await fixture(page);
-  await page.evaluate(() => {
-    location.hash = "#/zones/one.";
-  });
+  await expect(page.getByText("Drift has not been checked.")).toBeVisible();
+  expect(requests.some((r) => r.path === base + "/drift")).toBe(false);
+  await page.getByRole("button", { name: "Check drift", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Transfer keys", exact: true }),
+    page
+      .getByRole("list", { name: "Managed differences" })
+      .getByText("Key alpha.: Secret mismatch"),
   ).toBeVisible();
-  await expect(page.getByText("Ghost-Key", { exact: true })).toBeVisible();
-  await expect(page.getByText("Unresolved", { exact: true })).toBeVisible();
   await expect(
-    page.getByText(/Changes are not atomic with direct PowerDNS/),
+    page
+      .getByRole("list", { name: "Unmanaged items" })
+      .getByText("Key external.: Unmanaged"),
   ).toBeVisible();
   await page
+    .getByRole("button", { name: "Resync all keys", exact: true })
+    .click();
+  await expect(page.getByText(/Unmanaged keys and values are not changed/)).toBeVisible();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Resync all keys", exact: true })
+    .click();
+  await expect(page.getByText("Resync finished")).toBeVisible();
+  await expect(
+    page
+      .getByRole("list", { name: "Applied" })
+      .getByText("Key alpha.: Secret mismatch"),
+  ).toBeVisible();
+  expect(mutations(requests).map((r) => r.method + " " + r.path)).toEqual([
+    "POST " + base + "/resync",
+  ]);
+});
+
+test("an incomplete drift read is shown as unknown, not as no drift", async ({
+  page,
+}) => {
+  await fixture(page, { driftFailure: true });
+  await page.getByRole("button", { name: "Check drift", exact: true }).click();
+  await expect(page.getByText(/Drift is unknown/)).toBeVisible();
+  await expect(page.getByText(/No managed differences/)).toHaveCount(0);
+});
+
+test("zone resync restores a missing attachment and refreshes the transfer keys", async ({
+  page,
+}) => {
+  const requests = await fixture(page, {
+    transfer: [
+      transferValue("Ghost-Key", "unmanaged"),
+      transferValue("alpha.", "missing_upstream"),
+    ],
+  });
+  await openZone(page);
+  await expect(page.getByText("Missing upstream", { exact: true })).toBeVisible();
+  await expect(page.getByText(/appear as drift/).first()).toBeVisible();
+  await page.getByRole("button", { name: "Check drift", exact: true }).click();
+  await expect(
+    page
+      .getByRole("list", { name: "Managed differences" })
+      .getByText("alpha. on one.: Missing upstream"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Resync zone", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Resync zone", exact: true })
+    .click();
+  await expect(
+    page
+      .getByRole("list", { name: "Applied" })
+      .getByText("alpha. on one.: Missing upstream"),
+  ).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Managed", exact: true })).toBeVisible();
+  await expect(page.getByText("Ghost-Key", { exact: true })).toBeVisible();
+  expect(mutations(requests).map((r) => r.method + " " + r.path)).toEqual([
+    "POST " + zoneBase + "one./transfer-keys/resync",
+  ]);
+});
+
+test("transfer picker offers managed keys only, searches beyond the first page, and detach preserves unmanaged values", async ({
+  page,
+}) => {
+  const requests = await fixture(page);
+  await openZone(page);
+  await expect(page.getByText("Ghost-Key", { exact: true })).toBeVisible();
+  await expect(page.getByText("Unmanaged", { exact: true })).toBeVisible();
+  await page
     .getByRole("button", { name: "Attach transfer key", exact: true })
+    .click();
+  await page.getByRole("button", { name: /^Transfer key(?: |$)/ }).click();
+  await expect(
+    page.getByRole("option", { name: "alpha. · Secondary transfers" }),
+  ).toBeVisible();
+  await expect(page.getByRole("option", { name: /^external\./ })).toHaveCount(0);
+  await page
+    .getByRole("option", { name: "alpha. · Secondary transfers" })
     .click();
   await page
     .getByRole("group", { name: "Transfer key pages" })
@@ -647,42 +982,23 @@ test("transfer picker searches beyond first page, saves once, and detach preserv
   expect(requests.some((r) => r.query.get("name_prefix") === "Zu")).toBe(true);
 });
 
-test("detach targets the literal unresolved value, not the live key its escapes spell", async ({
+test("detach targets the literal value, not the live key its escapes spell", async ({
   page,
 }) => {
-  const unresolved = (value: string, detach_id: string | null) => ({
-    value,
-    status: "unresolved",
-    key_id: null,
-    detach_id,
-    name: null,
-    algorithm: null,
-    description: null,
-  });
   const requests = await fixture(page, {
     transfer: [
-      {
-        value: "my_key",
-        status: "resolved",
-        key_id: "my=5Fkey.",
-        detach_id: "my=5Fkey.",
-        name: "my_key",
-        algorithm: "hmac-sha256",
-        description: "Secondary transfers",
-      },
-      unresolved("my=5Fkey", "my=3D5fkey."),
-      unresolved("bad..value", null),
+      transferValue("my_key", "managed", "my=5Fkey."),
+      transferValue("my=5Fkey", "unmanaged", "my=3D5fkey."),
+      transferValue("bad..value", "unmanaged", null),
     ],
   });
-  await page.evaluate(() => {
-    location.hash = "#/zones/one.";
-  });
+  await openZone(page);
   await expect(page.getByText("my=5Fkey", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Detach bad..value", exact: true }),
   ).toBeDisabled();
   await expect(
-    page.getByText("Unresolved · not a valid key name", { exact: true }),
+    page.getByText("Unmanaged · not a valid key name", { exact: true }),
   ).toBeVisible();
   await page
     .getByRole("button", { name: "Detach my=5Fkey", exact: true })
@@ -703,13 +1019,74 @@ test("detach targets the literal unresolved value, not the live key its escapes 
   ]);
 });
 
+test("a transfer-key read answered after an attach does not replace its result", async ({
+  page,
+}) => {
+  let release = () => {};
+  const transferHolds = [new Promise<void>((resolve) => (release = resolve))];
+  const requests = await fixture(page, { transferHolds });
+  await openZone(page);
+  await page
+    .getByRole("button", { name: "Attach transfer key", exact: true })
+    .click();
+  await choose(page, "Transfer key", "alpha. · Secondary transfers");
+  await page
+    .getByRole("button", { name: "Save attachment", exact: true })
+    .click();
+  const attached = page.getByText(
+    "Attach succeeded. Showing the observed live transfer-key list.",
+    { exact: true },
+  );
+  await expect(attached).toBeVisible();
+  await expect(page.getByText("alpha.", { exact: true })).toBeVisible();
+  const stale = page.waitForResponse(
+    (response) =>
+      response.request().method() === "GET" &&
+      response.url().endsWith("/transfer-keys"),
+  );
+  release();
+  await stale;
+  await page.waitForTimeout(200);
+  expect(mutations(requests)).toHaveLength(1);
+  await expect(attached).toBeVisible();
+  await expect(page.getByText("alpha.", { exact: true })).toBeVisible();
+  await page
+    .getByRole("button", { name: "Reload transfer keys", exact: true })
+    .click();
+  await expect(page.getByText("alpha.", { exact: true })).toBeVisible();
+  await expect(attached).toHaveCount(0);
+});
+
+test("a failed transfer-key reload clears the detach notice", async ({
+  page,
+}) => {
+  const options: { transferFailing?: boolean } = {};
+  await fixture(page, options);
+  await openZone(page);
+  await page
+    .getByRole("button", { name: "Detach Ghost-Key", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Detach transfer key", exact: true })
+    .click();
+  const detached = page.getByText(
+    "Detach succeeded. Showing the observed live transfer-key list.",
+    { exact: true },
+  );
+  await expect(detached).toBeVisible();
+  options.transferFailing = true;
+  await page
+    .getByRole("button", { name: "Reload transfer keys", exact: true })
+    .click();
+  await expect(page.getByText(/transfer list unavailable/)).toBeVisible();
+  await expect(detached).toHaveCount(0);
+});
+
 test("uncertain attachment sends one request and requires inspecting state before a new action", async ({
   page,
 }) => {
   const requests = await fixture(page, { unknownAttach: true });
-  await page.evaluate(() => {
-    location.hash = "#/zones/one.";
-  });
+  await openZone(page);
   await page
     .getByRole("button", { name: "Attach transfer key", exact: true })
     .click();
@@ -724,44 +1101,136 @@ test("uncertain attachment sends one request and requires inspecting state befor
   expect(mutations(requests)).toHaveLength(1);
 });
 
-test("non-operators see no TSIG navigation, data, or zone transfer-key panel", async ({
+for (const mode of ["on", "off"] as const)
+  test(`non-operators see no TSIG navigation, data, or zone transfer-key panel with the mode ${mode}`, async ({
+    page,
+  }) => {
+    // The fixture initial heading is forbidden for this identity, so install
+    // with operator privileges first, then replace the actor response and
+    // reload.
+    const requests = await fixture(page, { mode });
+    // Let the operator view finish loading so none of its reads lands after
+    // the request log is cleared.
+    await expect(
+      mode === "on"
+        ? page.getByText("alpha.", { exact: true })
+        : page.getByText("Managed TSIG mode is disabled", { exact: true }),
+    ).toBeVisible();
+    await page.route("**/api/v1/dans/me", (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: "user",
+          handle: "user",
+          enabled: true,
+          operator: false,
+        }),
+      }),
+    );
+    requests.length = 0;
+    await page.reload();
+    await expect(
+      page.getByText("DANS operator authority is required.", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "TSIG keys", exact: true }),
+    ).toHaveCount(0);
+    await expect(page.getByText("alpha.", { exact: true })).toHaveCount(0);
+    await page.evaluate(() => {
+      location.hash = "#/zones/one.";
+    });
+    await expect(
+      page.getByRole("heading", { name: "one.", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Transfer keys", exact: true }),
+    ).toHaveCount(0);
+    expect(
+      requests.filter(
+        (r) =>
+          r.path.startsWith(base) ||
+          r.path.includes("/transfer-keys") ||
+          r.path.startsWith("/dans/tsig-mode"),
+      ),
+    ).toHaveLength(0);
+  });
+
+test("a mode switch with an incomplete response reloads the mode instead of blanking the page", async ({
   page,
 }) => {
-  // The fixture initial heading is forbidden for this identity, so install with
-  // operator privileges first, then replace the actor response and reload.
-  const requests = await fixture(page);
-  await page.route("**/api/v1/dans/me", (route) =>
-    route.fulfill({
-      contentType: "application/json",
-      body: JSON.stringify({
-        id: "user",
-        handle: "user",
-        enabled: true,
-        operator: false,
-      }),
-    }),
-  );
-  requests.length = 0;
-  await page.reload();
+  const requests = await fixture(page, { mode: "off", rawSwitch: '{"mode":' });
+  await page
+    .getByRole("button", { name: "Enable managed TSIG mode", exact: true })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Enable managed TSIG mode", exact: true })
+    .click();
   await expect(
-    page.getByText("DANS operator authority is required.", { exact: true }),
+    page.getByText(/The API confirmed success but its result was incomplete/),
   ).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "TSIG keys", exact: true }),
-  ).toHaveCount(0);
-  await expect(page.getByText("alpha.", { exact: true })).toHaveCount(0);
+    page.getByText(/Managed TSIG mode is on · epoch 2/),
+  ).toBeVisible();
+  expect(mutations(requests).map((r) => r.method + " " + r.path)).toEqual([
+    "POST /dans/tsig-mode/enable",
+  ]);
+});
+
+test("a drift read answered after a resync does not replace the resync result", async ({
+  page,
+}) => {
+  let release = () => {};
+  const driftHold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const requests = await fixture(page, { driftHold });
+  await page.getByRole("button", { name: "Check drift", exact: true }).click();
+  await expect.poll(() => requests.some((r) => r.path === base + "/drift")).toBe(true);
+  await page
+    .getByRole("button", { name: "Resync all keys", exact: true })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Resync all keys", exact: true })
+    .click();
+  await expect(page.getByText("Resync finished")).toBeVisible();
+  release();
+  await expect(page.getByText("Drift has not been checked.")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Managed differences" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Check drift", exact: true }).click();
+  await expect(
+    page.getByRole("list", { name: "Managed differences" }),
+  ).toBeVisible();
+});
+
+test("a zone shows a retryable error when the TSIG mode cannot be read", async ({
+  page,
+}) => {
+  const options = { modeFailing: true };
+  await fixture(page, options);
   await page.evaluate(() => {
     location.hash = "#/zones/one.";
   });
   await expect(
-    page.getByRole("heading", { name: "one.", exact: true }),
+    page.getByText(/Transfer keys are unavailable/),
   ).toBeVisible();
+  options.modeFailing = false;
+  await page.getByRole("button", { name: "Retry loading", exact: true }).last().click();
   await expect(
     page.getByRole("heading", { name: "Transfer keys", exact: true }),
-  ).toHaveCount(0);
-  expect(
-    requests.filter(
-      (r) => r.path.startsWith(base) || r.path.includes("/transfer-keys"),
-    ),
-  ).toHaveLength(0);
+  ).toBeVisible();
+});
+
+test("a confirmed deletion with an incomplete response does not claim no zones were detached", async ({
+  page,
+}) => {
+  const requests = await fixture(page, { deleteRaw: '{"id":"alpha.",' });
+  await openDelete(page);
+  await expect(page.getByText("alpha. was deleted.")).toBeVisible();
+  await expect(
+    page.getByText(/its list of detached zones was incomplete/),
+  ).toBeVisible();
+  await expect(page.getByText("No referencing zones observed.")).toHaveCount(0);
+  expect(mutations(requests)).toHaveLength(1);
 });

@@ -135,6 +135,9 @@ func benchmarkApplication(t testing.TB, config ApplicationConfig) http.Handler {
 	if config.LifecycleFailures == nil {
 		config.LifecycleFailures = &recordingAuditFailureReporter{}
 	}
+	if config.TSIGRejections == nil {
+		config.TSIGRejections = &recordingTSIGRejections{}
+	}
 	handler, err := NewApplicationHandler(config)
 	if err != nil {
 		t.Fatal(err)

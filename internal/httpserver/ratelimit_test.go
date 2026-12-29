@@ -124,6 +124,7 @@ func newRateLimitApp(t *testing.T, limiter RateLimiter, operator bool) rateLimit
 		Denials:           denials,
 		AuditFailures:     &recordingAuditFailureReporter{},
 		LifecycleFailures: &recordingAuditFailureReporter{},
+		TSIGRejections:    &recordingTSIGRejections{},
 		UpstreamID:        "primary",
 		MutationTimeout:   time.Second,
 		RateLimiter:       limiter,

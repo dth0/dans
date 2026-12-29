@@ -19,15 +19,14 @@ func tsigDocumentedExamples(t *testing.T) map[string]string {
 	h.pdns.addZone("a.example.", "Ghost-Key.")
 	h.pdns.addZone("b.example.")
 	examples := map[string]string{}
-	record := func(name, method, path, body string, status int) {
+	capture := func(name string, code int, body []byte, status int) {
 		t.Helper()
-		response := h.do(method, path, body)
-		if response.Code != status {
-			t.Fatalf("%s: status %d want %d body %s", name, response.Code, status, response.Body.String())
+		if code != status {
+			t.Fatalf("%s: status %d want %d body %s", name, code, status, body)
 		}
 		var compact bytes.Buffer
-		if response.Body.Len() != 0 {
-			if err := json.Compact(&compact, response.Body.Bytes()); err != nil {
+		if len(body) != 0 {
+			if err := json.Compact(&compact, body); err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
 		}
@@ -37,21 +36,30 @@ func tsigDocumentedExamples(t *testing.T) map[string]string {
 		}
 		examples[name] = value
 	}
-	record("create", http.MethodPost, "/tsig-keys", `{"name":"xfr-key","description":"Secondary transfers"}`, http.StatusCreated)
-	record("attach", http.MethodPut, "/zones/a.example./transfer-keys/XFR-KEY", "", http.StatusOK)
-	record("attach-missing", http.MethodPut, "/zones/a.example./transfer-keys/missing", "", http.StatusConflict)
-	record("usage", http.MethodGet, "/tsig-keys/xfr-key./usage", "", http.StatusOK)
-	record("delete-refused", http.MethodDelete, "/tsig-keys/xfr-key.", "", http.StatusConflict)
-	h.store.seed("gone-key.", "gone-key", "Removed through PowerDNS", testIdentityID)
+	do := func(name, method, path, body string, status int) {
+		t.Helper()
+		response := h.do(method, path, body)
+		capture(name, response.Code, response.Body.Bytes(), status)
+	}
+	do("create", http.MethodPost, "/tsig-keys", `{"name":"xfr-key","description":"Secondary transfers"}`, http.StatusCreated)
 	h.store.set(func(store *tsigStoreStub) {
-		for id, row := range store.rows {
-			row.CreatedAt, row.UpdatedAt = tsigTime(time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)), tsigTime(time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC))
-			store.rows[id] = row
+		fixed := tsigTime(time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC))
+		for name, row := range store.keys {
+			row.CreatedAt, row.UpdatedAt = fixed, fixed
+			store.keys[name] = row
 		}
 	})
-	record("list", http.MethodGet, "/tsig-keys?limit=2", "", http.StatusOK)
-	h.pdns.set(func(fake *fakePowerDNS) { fake.failMetadata["b.example."] = http.StatusInternalServerError })
-	record("scan-incomplete", http.MethodGet, "/tsig-keys/xfr-key./usage", "", http.StatusServiceUnavailable)
+	do("attach", http.MethodPut, "/zones/a.example./transfer-keys/XFR-KEY", "", http.StatusOK)
+	do("attach-unmanaged", http.MethodPut, "/zones/a.example./transfer-keys/legacy-key", "", http.StatusConflict)
+	do("list", http.MethodGet, "/tsig-keys?limit=2", "", http.StatusOK)
+	h.pdns.removeKey("xfr-key")
+	do("drift", http.MethodGet, "/tsig-keys/drift", "", http.StatusOK)
+	do("resync", http.MethodPost, "/tsig-keys/resync", "", http.StatusOK)
+	do("delete", http.MethodDelete, "/tsig-keys/xfr-key.", "", http.StatusOK)
+	response := h.switchMode("/disable")
+	capture("disable", response.Code, nil, http.StatusOK)
+	delete(examples, "disable")
+	do("mode-off", http.MethodGet, "/tsig-keys", "", http.StatusConflict)
 	return examples
 }
 

@@ -74,6 +74,7 @@ func TestApplicationHandlerAssemblesTrustBoundaryInOrder(t *testing.T) {
 		Denials:           &recordingDenialAuditor{},
 		AuditFailures:     &recordingAuditFailureReporter{},
 		LifecycleFailures: &recordingAuditFailureReporter{},
+		TSIGRejections:    &recordingTSIGRejections{},
 		UpstreamID:        "primary",
 		MutationTimeout:   time.Second,
 	})
@@ -141,6 +142,7 @@ func TestApplicationHandlerKeepsHealthAnonymousAndDocsAuthenticated(t *testing.T
 		Denials:           &recordingDenialAuditor{},
 		AuditFailures:     &recordingAuditFailureReporter{},
 		LifecycleFailures: &recordingAuditFailureReporter{},
+		TSIGRejections:    &recordingTSIGRejections{},
 		UpstreamID:        "primary",
 		MutationTimeout:   time.Second,
 	})

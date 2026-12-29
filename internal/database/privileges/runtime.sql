@@ -85,6 +85,11 @@ REVOKE ALL PRIVILEGES ON TABLE :"schema_name".browser_sessions, :"schema_name".b
 GRANT SELECT, INSERT, DELETE ON TABLE :"schema_name".browser_sessions TO :"runtime_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE :"schema_name".browse_zones, :"schema_name".browse_rrsets, :"schema_name".browse_changes TO :"runtime_role";
 
--- TSIG key descriptions are DANS-owned; PowerDNS keeps keys and secrets.
-REVOKE ALL PRIVILEGES ON TABLE :"schema_name".tsig_key_descriptions FROM PUBLIC, :"runtime_role";
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE :"schema_name".tsig_key_descriptions TO :"runtime_role";
+-- Managed TSIG state is DANS-owned. The mode row is never inserted or deleted
+-- at runtime, and managed keys hold live TSIG secrets (ADR-0015).
+REVOKE ALL PRIVILEGES ON TABLE :"schema_name".tsig_mode, :"schema_name".tsig_managed_keys, :"schema_name".tsig_managed_attachments FROM PUBLIC, :"runtime_role";
+GRANT SELECT ON TABLE :"schema_name".tsig_mode TO :"runtime_role";
+GRANT UPDATE (mode, epoch, changed_by_identity_id, changed_at)
+    ON TABLE :"schema_name".tsig_mode TO :"runtime_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE :"schema_name".tsig_managed_keys TO :"runtime_role";
+GRANT SELECT, INSERT, DELETE ON TABLE :"schema_name".tsig_managed_attachments TO :"runtime_role";

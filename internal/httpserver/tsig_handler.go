@@ -1,9 +1,9 @@
 package httpserver
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,7 +15,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oapi-codegen/nullable"
-	"golang.org/x/sync/errgroup"
 
 	"github.com/ncode/dans/api"
 	"github.com/ncode/dans/internal/database"
@@ -33,21 +32,34 @@ const (
 	powerDNSServerID    = api.ServerId("localhost")
 )
 
-// TSIGStore persists key descriptions and the audit records of TSIG
-// operations. It never receives secret material.
+var errTSIGModeDisabled = httpapi.NewDetailedError(httpapi.KindConflict, database.ErrConflict, "managed TSIG mode is disabled")
+
+// TSIGStore persists the TSIG mode, managed keys and attachments, and the
+// audit records of TSIG operations.
 type TSIGStore interface {
-	ListTSIGKeyDescriptions(context.Context, database.Actor, string) ([]database.TsigKeyDescription, error)
-	GetTSIGKeyDescription(context.Context, database.Actor, string, string) (database.TsigKeyDescription, error)
-	PutTSIGKeyDescription(context.Context, database.Actor, database.TSIGKeyDescriptionInput) (database.TsigKeyDescription, error)
-	DeleteTSIGKeyDescription(context.Context, database.Actor, string, string) (database.TsigKeyDescription, error)
-	RecordTSIGKeyReveal(context.Context, database.Actor, string, string) error
+	GetTSIGMode(context.Context) (database.TSIGMode, error)
+	SwitchTSIGMode(context.Context, database.Actor, bool) (database.TSIGMode, bool, error)
+	ListTSIGManagedKeys(context.Context, database.Actor, string, int64) ([]database.TsigManagedKey, error)
+	GetTSIGManagedKey(context.Context, database.Actor, string, int64, string) (database.TsigManagedKey, error)
+	ListTSIGManagedAttachments(context.Context, database.Actor, string, int64, string) ([]database.ListTSIGManagedAttachmentsRow, error)
+	CreateTSIGManagedKey(context.Context, database.Actor, database.TSIGManagedKeyInput, database.DNSIntentInput) (database.TsigManagedKey, database.DNSIntent, *database.TSIGUndo, error)
+	RotateTSIGManagedKey(context.Context, database.Actor, database.TsigManagedKey, string, database.DNSIntentInput) (database.TsigManagedKey, database.DNSIntent, *database.TSIGUndo, error)
+	DescribeTSIGManagedKey(context.Context, database.Actor, database.TsigManagedKey, string) (database.TsigManagedKey, error)
+	DeleteTSIGManagedKey(context.Context, database.Actor, database.TsigManagedKey, database.DNSIntentInput) (database.DNSIntent, *database.TSIGUndo, error)
+	AttachTSIGManagedKey(context.Context, database.Actor, database.TsigManagedKey, string, database.DNSIntentInput) (database.DNSIntent, *database.TSIGUndo, error)
+	DetachTSIGManagedKey(context.Context, database.Actor, database.TsigManagedKey, string, database.DNSIntentInput) (database.DNSIntent, *database.TSIGUndo, error)
+	RecordTSIGManagedAttachment(context.Context, database.Actor, database.TsigManagedKey, string) error
+	ForgetTSIGManagedAttachment(context.Context, database.Actor, database.TsigManagedKey, string) error
+	RecordTSIGChangeOutcome(context.Context, database.DNSOutcomeInput, *database.TSIGUndo) (database.DNSOutcome, error)
+	RecordTSIGKeyReveal(context.Context, database.Actor, string, int64, string) error
 	CreateDNSIntent(context.Context, database.Actor, database.DNSIntentInput) (database.DNSIntent, error)
 	RecordDNSOutcome(context.Context, database.DNSOutcomeInput) (database.DNSOutcome, error)
-	RecordTSIGKeyCreateOutcome(context.Context, database.Actor, database.DNSOutcomeInput, database.TSIGKeyDescriptionInput) (database.DNSOutcome, error)
-	RecordTSIGKeyDeleteOutcome(context.Context, database.DNSOutcomeInput, string, string, bool) (database.DNSOutcome, error)
-	// WithTSIGLocks runs fn while holding locks, in order, across every API
-	// instance. fn makes all of its store calls through the store it receives.
+	// WithTSIGLocks runs fn while holding the shared mode lock and then locks,
+	// in order, across every API instance. fn makes all of its store calls
+	// through the store it receives.
 	WithTSIGLocks(context.Context, []database.TSIGLock, func(TSIGStore) error) error
+	// WithTSIGModeSwitchLock runs fn while holding the mode lock exclusively.
+	WithTSIGModeSwitchLock(context.Context, func(TSIGStore) error) error
 }
 
 // databaseTSIGStore runs each locked change on the connection holding its
@@ -58,8 +70,13 @@ func (store databaseTSIGStore) WithTSIGLocks(ctx context.Context, locks []databa
 	return store.Store.WithTSIGLocks(ctx, locks, func(locked *database.Store) error { return fn(databaseTSIGStore{locked}) })
 }
 
-// TSIGHandler implements the DANS TSIG key and transfer-key operations. Keys,
-// secrets, and attachments are always read live from PowerDNS.
+func (store databaseTSIGStore) WithTSIGModeSwitchLock(ctx context.Context, fn func(TSIGStore) error) error {
+	return store.Store.WithTSIGModeSwitchLock(ctx, func(locked *database.Store) error { return fn(databaseTSIGStore{locked}) })
+}
+
+// TSIGHandler implements the TSIG mode and the managed TSIG key and
+// transfer-key operations. While the mode is on, the database holds managed
+// keys, secrets, and attachments, and every change is pushed to PowerDNS once.
 type TSIGHandler struct {
 	api.StrictServerInterface
 	store         TSIGStore
@@ -67,13 +84,16 @@ type TSIGHandler struct {
 	upstreamID    string
 	timeout       time.Duration
 	auditFailures AuditFailureReporter
+	// featureModeAllowed is the instance's feature_mode_allowed setting,
+	// which lets it turn the mode on.
+	featureModeAllowed bool
 }
 
-func NewTSIGHandler(store TSIGStore, client *upstream.Client, upstreamID string, timeout time.Duration, auditFailures AuditFailureReporter, next api.StrictServerInterface) (*TSIGHandler, error) {
+func NewTSIGHandler(store TSIGStore, client *upstream.Client, upstreamID string, timeout time.Duration, auditFailures AuditFailureReporter, featureModeAllowed bool, next api.StrictServerInterface) (*TSIGHandler, error) {
 	if store == nil || client == nil || upstreamID == "" || timeout <= 0 || auditFailures == nil || next == nil {
 		return nil, errors.New("TSIG HTTP handler: missing dependency")
 	}
-	return &TSIGHandler{StrictServerInterface: next, store: store, upstream: client, upstreamID: upstreamID, timeout: timeout, auditFailures: auditFailures}, nil
+	return &TSIGHandler{StrictServerInterface: next, store: store, upstream: client, upstreamID: upstreamID, timeout: timeout, auditFailures: auditFailures, featureModeAllowed: featureModeAllowed}, nil
 }
 
 type upstreamTSIGKey struct {
@@ -81,6 +101,93 @@ type upstreamTSIGKey struct {
 	Canonical string
 	Name      string
 	Algorithm string
+}
+
+func (h *TSIGHandler) GetTSIGMode(ctx context.Context, _ api.GetTSIGModeRequestObject) (api.GetTSIGModeResponseObject, error) {
+	mode, err := h.readMode(ctx)
+	if err != nil {
+		body, status := strictAPIError(err)
+		return api.GetTSIGModedefaultJSONResponse{Body: body, StatusCode: status}, nil
+	}
+	return api.GetTSIGMode200JSONResponse(mode), nil
+}
+
+func (h *TSIGHandler) readMode(ctx context.Context) (api.TSIGMode, error) {
+	if _, err := h.operator(ctx, string(powerDNSServerID)); err != nil {
+		return api.TSIGMode{}, err
+	}
+	mode, err := h.store.GetTSIGMode(ctx)
+	if err != nil {
+		return api.TSIGMode{}, err
+	}
+	return h.tsigMode(mode), nil
+}
+
+func (h *TSIGHandler) EnableTSIGMode(ctx context.Context, _ api.EnableTSIGModeRequestObject) (api.EnableTSIGModeResponseObject, error) {
+	result, err := h.switchMode(ctx, true)
+	if err != nil {
+		body, status := strictAPIError(err)
+		return api.EnableTSIGModedefaultJSONResponse{Body: body, StatusCode: status}, nil
+	}
+	return api.EnableTSIGMode200JSONResponse(result), nil
+}
+
+func (h *TSIGHandler) DisableTSIGMode(ctx context.Context, _ api.DisableTSIGModeRequestObject) (api.DisableTSIGModeResponseObject, error) {
+	result, err := h.switchMode(ctx, false)
+	if err != nil {
+		body, status := strictAPIError(err)
+		return api.DisableTSIGModedefaultJSONResponse{Body: body, StatusCode: status}, nil
+	}
+	return api.DisableTSIGMode200JSONResponse(result), nil
+}
+
+// switchMode holds the mode lock exclusively, so the switch waits for managed
+// changes in progress and blocks new ones until it commits.
+func (h *TSIGHandler) switchMode(ctx context.Context, on bool) (api.TSIGModeSwitch, error) {
+	actor, err := h.operator(ctx, string(powerDNSServerID))
+	if err != nil {
+		return api.TSIGModeSwitch{}, err
+	}
+	if on && !h.featureModeAllowed {
+		return api.TSIGModeSwitch{}, httpapi.NewDetailedError(httpapi.KindForbidden, database.ErrForbidden,
+			"this instance's configuration does not allow enabling feature modes (feature_mode_allowed)")
+	}
+	var mode database.TSIGMode
+	var changed bool
+	err = h.store.WithTSIGModeSwitchLock(ctx, func(store TSIGStore) error {
+		var err error
+		mode, changed, err = store.SwitchTSIGMode(ctx, actor, on)
+		return err
+	})
+	if errors.Is(err, database.ErrTSIGLockUnavailable) {
+		return api.TSIGModeSwitch{}, httpapi.NewDetailedError(httpapi.KindUnavailable, err, "a TSIG change is in progress; retry later")
+	}
+	if err != nil {
+		return api.TSIGModeSwitch{}, err
+	}
+	AccessMetadataFromContext(ctx).SetResourceID("tsig_mode")
+	current := h.tsigMode(mode)
+	return api.TSIGModeSwitch{
+		Mode: api.TSIGModeSwitchMode(current.Mode), Epoch: current.Epoch, EnableAllowed: current.EnableAllowed,
+		ChangedBy: current.ChangedBy, ChangedAt: current.ChangedAt, Changed: changed,
+	}, nil
+}
+
+func (h *TSIGHandler) tsigMode(mode database.TSIGMode) api.TSIGMode {
+	result := api.TSIGMode{
+		Mode: "off", Epoch: mode.Epoch, EnableAllowed: h.featureModeAllowed,
+		ChangedBy: nullable.NewNullNullable[api.NullableResourceID](), ChangedAt: nullable.NewNullNullable[api.NullableTimestamp](),
+	}
+	if mode.On {
+		result.Mode = "on"
+	}
+	if mode.ChangedBy != nil {
+		result.ChangedBy = tsigActorID(*mode.ChangedBy)
+	}
+	if mode.ChangedAt != nil {
+		result.ChangedAt = nullableTimestamp(true, *mode.ChangedAt)
+	}
+	return result
 }
 
 func (h *TSIGHandler) ListTSIGKeyDescriptions(ctx context.Context, request api.ListTSIGKeyDescriptionsRequestObject) (api.ListTSIGKeyDescriptionsResponseObject, error) {
@@ -92,14 +199,14 @@ func (h *TSIGHandler) ListTSIGKeyDescriptions(ctx context.Context, request api.L
 	return api.ListTSIGKeyDescriptions200JSONResponse(result), nil
 }
 
-func (h *TSIGHandler) listKeys(ctx context.Context, request api.ListTSIGKeyDescriptionsRequestObject) (api.DescribedTSIGKeyPage, error) {
-	actor, err := h.operator(ctx, request.ServerId)
+func (h *TSIGHandler) listKeys(ctx context.Context, request api.ListTSIGKeyDescriptionsRequestObject) (api.ManagedTSIGKeyPage, error) {
+	actor, err := h.managed(ctx, request.ServerId)
 	if err != nil {
-		return api.DescribedTSIGKeyPage{}, err
+		return api.ManagedTSIGKeyPage{}, err
 	}
 	limit, err := page.NormalizeLimit(intValue(request.Params.Limit))
 	if err != nil {
-		return api.DescribedTSIGKeyPage{}, database.ErrInvalid
+		return api.ManagedTSIGKeyPage{}, database.ErrInvalid
 	}
 	prefix := ""
 	if request.Params.NamePrefix != nil {
@@ -107,15 +214,19 @@ func (h *TSIGHandler) listKeys(ctx context.Context, request api.ListTSIGKeyDescr
 	}
 	after, err := decodeTSIGCursor(request.Params.Cursor, prefix)
 	if err != nil {
-		return api.DescribedTSIGKeyPage{}, err
+		return api.ManagedTSIGKeyPage{}, err
 	}
-	keys, rows, err := h.keysAndDescriptions(ctx, h.store, actor)
+	rows, err := h.store.ListTSIGManagedKeys(ctx, actor, h.upstreamID, actor.TSIGEpoch)
 	if err != nil {
-		return api.DescribedTSIGKeyPage{}, err
+		return api.ManagedTSIGKeyPage{}, err
+	}
+	keys, err := h.listUpstreamKeys(ctx)
+	if err != nil {
+		return api.ManagedTSIGKeyPage{}, err
 	}
 	merged := mergeTSIGKeys(keys, rows)
 	lowered := strings.ToLower(prefix)
-	items := make([]api.DescribedTSIGKey, 0, min(limit, len(merged)))
+	items := make([]api.ManagedTSIGKey, 0, min(limit, len(merged)))
 	next := nullable.NewNullNullable[api.NullableString]()
 	for _, item := range merged {
 		if after != "" && item.Id <= after || !strings.HasPrefix(strings.ToLower(item.Name), lowered) {
@@ -124,14 +235,14 @@ func (h *TSIGHandler) listKeys(ctx context.Context, request api.ListTSIGKeyDescr
 		if len(items) == limit {
 			cursor, err := encodeTSIGCursor(prefix, items[len(items)-1].Id)
 			if err != nil {
-				return api.DescribedTSIGKeyPage{}, err
+				return api.ManagedTSIGKeyPage{}, err
 			}
 			next = nullable.NewNullableWithValue(api.NullableString(cursor))
 			break
 		}
 		items = append(items, item)
 	}
-	return api.DescribedTSIGKeyPage{Items: items, NextCursor: next}, nil
+	return api.ManagedTSIGKeyPage{Items: items, NextCursor: next}, nil
 }
 
 func (h *TSIGHandler) GetDescribedTSIGKey(ctx context.Context, request api.GetDescribedTSIGKeyRequestObject) (api.GetDescribedTSIGKeyResponseObject, error) {
@@ -143,32 +254,29 @@ func (h *TSIGHandler) GetDescribedTSIGKey(ctx context.Context, request api.GetDe
 	return api.GetDescribedTSIGKey200JSONResponse(item), nil
 }
 
-func (h *TSIGHandler) getKey(ctx context.Context, serverID, rawID string) (api.DescribedTSIGKey, error) {
-	actor, name, err := h.operatorKey(ctx, serverID, rawID)
+func (h *TSIGHandler) getKey(ctx context.Context, serverID, rawID string) (api.ManagedTSIGKey, error) {
+	actor, name, err := h.managedKey(ctx, serverID, rawID)
 	if err != nil {
-		return api.DescribedTSIGKey{}, err
+		return api.ManagedTSIGKey{}, err
+	}
+	row, err := h.store.GetTSIGManagedKey(ctx, actor, h.upstreamID, actor.TSIGEpoch, name)
+	switch {
+	case err == nil:
+		AccessMetadataFromContext(ctx).SetResourceID(tsigKeyID(name))
+		return managedTSIGKey(row), nil
+	case !errors.Is(err, database.ErrNotFound):
+		return api.ManagedTSIGKey{}, err
 	}
 	keys, err := h.listUpstreamKeys(ctx)
 	if err != nil {
-		return api.DescribedTSIGKey{}, err
+		return api.ManagedTSIGKey{}, err
 	}
-	var row *database.TsigKeyDescription
-	found, err := h.store.GetTSIGKeyDescription(ctx, actor, h.upstreamID, name)
-	switch {
-	case err == nil:
-		row = &found
-	case !errors.Is(err, database.ErrNotFound):
-		return api.DescribedTSIGKey{}, err
-	}
-	key, current := findTSIGKey(keys, name)
-	if !current && row == nil {
-		return api.DescribedTSIGKey{}, database.ErrNotFound
+	key, found := findTSIGKey(keys, name)
+	if !found {
+		return api.ManagedTSIGKey{}, database.ErrNotFound
 	}
 	AccessMetadataFromContext(ctx).SetResourceID(tsigKeyID(name))
-	if current {
-		return describedTSIGKey(&key, row), nil
-	}
-	return describedTSIGKey(nil, row), nil
+	return unmanagedTSIGKey(key), nil
 }
 
 func (h *TSIGHandler) PutTSIGKeyDescription(ctx context.Context, request api.PutTSIGKeyDescriptionRequestObject) (api.PutTSIGKeyDescriptionResponseObject, error) {
@@ -180,75 +288,32 @@ func (h *TSIGHandler) PutTSIGKeyDescription(ctx context.Context, request api.Put
 	return api.PutTSIGKeyDescription200JSONResponse(item), nil
 }
 
-func (h *TSIGHandler) putDescription(ctx context.Context, request api.PutTSIGKeyDescriptionRequestObject) (api.DescribedTSIGKey, error) {
-	actor, name, err := h.operatorKey(ctx, request.ServerId, request.TsigKeyId)
+func (h *TSIGHandler) putDescription(ctx context.Context, request api.PutTSIGKeyDescriptionRequestObject) (api.ManagedTSIGKey, error) {
+	actor, name, err := h.managedKey(ctx, request.ServerId, request.TsigKeyId)
 	if err != nil {
-		return api.DescribedTSIGKey{}, err
+		return api.ManagedTSIGKey{}, err
 	}
 	if request.Body == nil || !database.ValidTSIGKeyDescription(request.Body.Description) {
-		return api.DescribedTSIGKey{}, database.ErrInvalid
+		return api.ManagedTSIGKey{}, database.ErrInvalid
 	}
-	// The key's lock keeps a deletion of the key from completing between
-	// the check that the key exists and the write of its description.
-	var item api.DescribedTSIGKey
-	err = h.withLocks(ctx, []database.TSIGLock{database.TSIGKeyLock(h.upstreamID, name)}, func(store TSIGStore) error {
-		keys, err := h.listUpstreamKeys(ctx)
+	var item api.ManagedTSIGKey
+	err = h.withManagedLocks(ctx, []database.TSIGLock{database.TSIGKeyLock(h.upstreamID, name)}, func(store TSIGStore, epoch int64) error {
+		row, err := store.GetTSIGManagedKey(ctx, actor, h.upstreamID, epoch, name)
 		if err != nil {
 			return err
 		}
-		key, current := findTSIGKey(keys, name)
-		if !current {
-			return database.ErrNotFound
-		}
-		row, err := store.PutTSIGKeyDescription(ctx, actor, database.TSIGKeyDescriptionInput{
-			Upstream: h.upstreamID, PowerDNSKeyID: name, Name: key.Name, Description: request.Body.Description,
-		})
+		row, err = store.DescribeTSIGManagedKey(ctx, actor, row, request.Body.Description)
 		if err != nil {
 			return err
 		}
-		item = describedTSIGKey(&key, &row)
+		item = managedTSIGKey(row)
 		return nil
 	})
 	if err != nil {
-		return api.DescribedTSIGKey{}, err
+		return api.ManagedTSIGKey{}, err
 	}
 	AccessMetadataFromContext(ctx).SetResourceID(tsigKeyID(name))
 	return item, nil
-}
-
-func (h *TSIGHandler) DeleteTSIGKeyDescription(ctx context.Context, request api.DeleteTSIGKeyDescriptionRequestObject) (api.DeleteTSIGKeyDescriptionResponseObject, error) {
-	if err := h.deleteDescription(ctx, request.ServerId, request.TsigKeyId); err != nil {
-		body, status := strictAPIError(err)
-		return api.DeleteTSIGKeyDescriptiondefaultJSONResponse{Body: body, StatusCode: status}, nil
-	}
-	return api.DeleteTSIGKeyDescription204Response{}, nil
-}
-
-// deleteDescription removes only orphaned descriptions; a current key's
-// description can change but not disappear, so the list never loses it. The
-// key's lock keeps a recreation of the key, and its new description, from
-// landing between the check that the key is absent and the removal.
-func (h *TSIGHandler) deleteDescription(ctx context.Context, serverID, rawID string) error {
-	actor, name, err := h.operatorKey(ctx, serverID, rawID)
-	if err != nil {
-		return err
-	}
-	err = h.withLocks(ctx, []database.TSIGLock{database.TSIGKeyLock(h.upstreamID, name)}, func(store TSIGStore) error {
-		keys, err := h.listUpstreamKeys(ctx)
-		if err != nil {
-			return err
-		}
-		if _, current := findTSIGKey(keys, name); current {
-			return httpapi.NewDetailedError(httpapi.KindConflict, database.ErrConflict, "the TSIG key still exists; only orphaned descriptions can be removed")
-		}
-		_, err = store.DeleteTSIGKeyDescription(ctx, actor, h.upstreamID, name)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	AccessMetadataFromContext(ctx).SetResourceID(tsigKeyID(name))
-	return nil
 }
 
 func (h *TSIGHandler) CreateDescribedTSIGKey(ctx context.Context, request api.CreateDescribedTSIGKeyRequestObject) (api.CreateDescribedTSIGKeyResponseObject, error) {
@@ -261,7 +326,7 @@ func (h *TSIGHandler) CreateDescribedTSIGKey(ctx context.Context, request api.Cr
 }
 
 func (h *TSIGHandler) createKey(ctx context.Context, request api.CreateDescribedTSIGKeyRequestObject) (api.TSIGKeyCreated, error) {
-	actor, err := h.operator(ctx, request.ServerId)
+	actor, err := h.managed(ctx, request.ServerId)
 	if err != nil {
 		return api.TSIGKeyCreated{}, err
 	}
@@ -273,87 +338,97 @@ func (h *TSIGHandler) createKey(ctx context.Context, request api.CreateDescribed
 		return api.TSIGKeyCreated{}, err
 	}
 	secretSupplied := request.Body.Secret != nil
-	if secretSupplied && !tsigkey.ValidSecret(*request.Body.Secret) {
-		return api.TSIGKeyCreated{}, database.ErrInvalid
+	secret, err := tsigSecret(request.Body.Secret, algorithm)
+	if err != nil {
+		return api.TSIGKeyCreated{}, err
 	}
-	// The request name, not the response ID, fixes the key's identity so the
-	// intent target, the description row, and the reported ID always agree.
 	canonical, err := tsigKeyName(request.Body.Name)
 	if err != nil {
 		return api.TSIGKeyCreated{}, err
 	}
-	// The key's lock orders the creation, its description included, after
-	// any deletion of the same name, whose outcome removes the description
-	// by name.
+	description := request.Body.Description
 	var created api.TSIGKeyCreated
-	err = h.withLocks(ctx, []database.TSIGLock{database.TSIGKeyLock(h.upstreamID, canonical)}, func(store TSIGStore) error {
-		var err error
-		created, err = h.createLockedKey(ctx, store, actor, *request.Body, canonical, algorithm)
-		return err
+	err = h.withManagedLocks(ctx, []database.TSIGLock{database.TSIGKeyLock(h.upstreamID, canonical)}, func(store TSIGStore, epoch int64) error {
+		if _, err := store.GetTSIGManagedKey(ctx, actor, h.upstreamID, epoch, canonical); err == nil {
+			return httpapi.NewDetailedError(httpapi.KindConflict, database.ErrConflict, "a managed TSIG key with this name exists")
+		} else if !errors.Is(err, database.ErrNotFound) {
+			return err
+		}
+		keys, err := h.listUpstreamKeys(ctx)
+		if err != nil {
+			return err
+		}
+		if _, found := findTSIGKey(keys, canonical); found {
+			return httpapi.NewDetailedError(httpapi.KindConflict, database.ErrConflict, "an unmanaged TSIG key with this name exists in PowerDNS")
+		}
+		row, intent, undo, err := store.CreateTSIGManagedKey(ctx, actor, database.TSIGManagedKeyInput{
+			Epoch: epoch, Upstream: h.upstreamID, Name: canonical, Algorithm: algorithm, Secret: secret, Description: description,
+		}, database.DNSIntentInput{
+			Action: "dans.tsig_key.create", TargetKind: database.TSIGKeyTargetKind, TargetID: database.TSIGKeyTarget(h.upstreamID, canonical),
+			RequestDigest: tsigCreateDigest(request.Body.Name, algorithm, description, secretSupplied),
+			Deadline:      mutationDeadline(ctx, h.timeout),
+		})
+		if err != nil {
+			return err
+		}
+		payload := upstreamTSIGPayload(row)
+		if _, err := h.push(ctx, store, intent, undo, tsigKeyID(canonical), false, func(client api.ClientInterface) (*http.Response, error) {
+			return client.CreateTSIGKey(ctx, powerDNSServerID, payload)
+		}); err != nil {
+			return err
+		}
+		created = api.TSIGKeyCreated{Id: tsigKeyID(canonical), Name: tsigDisplayName(canonical), Algorithm: algorithm, Secret: secret, Description: description}
+		return nil
 	})
 	return created, err
 }
 
-func (h *TSIGHandler) createLockedKey(ctx context.Context, store TSIGStore, actor database.Actor, body api.CreateDescribedTSIGKeyJSONRequestBody, canonical, algorithm string) (api.TSIGKeyCreated, error) {
-	name, description := body.Name, body.Description
-	secretSupplied := body.Secret != nil
-	intent, err := store.CreateDNSIntent(ctx, actor, database.DNSIntentInput{
-		Action: "dans.tsig_key.create", TargetKind: database.TSIGKeyTargetKind, TargetID: database.TSIGKeyTarget(h.upstreamID, canonical),
-		RequestDigest: tsigCreateDigest(name, algorithm, description, secretSupplied),
-		Deadline:      mutationDeadline(ctx, h.timeout),
-	})
+func (h *TSIGHandler) RotateTSIGKey(ctx context.Context, request api.RotateTSIGKeyRequestObject) (api.RotateTSIGKeyResponseObject, error) {
+	rotated, err := h.rotate(ctx, request)
 	if err != nil {
-		return api.TSIGKeyCreated{}, err
+		body, status := strictAPIError(err)
+		return api.RotateTSIGKeydefaultJSONResponse{Body: body, StatusCode: status}, nil
 	}
-	metadata := AccessMetadataFromContext(ctx)
-	metadata.SetOperationID(intent.OperationID)
-	metadata.SetResourceID(tsigKeyID(canonical))
-	payload := api.TSIGKey{Name: &name, Algorithm: &algorithm, Key: body.Secret}
-	response, err := h.upstream.Forward(func(client api.ClientInterface) (*http.Response, error) {
-		return client.CreateTSIGKey(ctx, powerDNSServerID, payload)
-	})
+	return api.RotateTSIGKey200JSONResponse(rotated), nil
+}
+
+func (h *TSIGHandler) rotate(ctx context.Context, request api.RotateTSIGKeyRequestObject) (api.TSIGKeySecret, error) {
+	actor, name, err := h.managedKey(ctx, request.ServerId, request.TsigKeyId)
 	if err != nil {
-		metadata.SetUpstreamOutcome("transport_error")
-		recordIntentOutcome(ctx, h.timeout, store, h.auditFailures, intent, database.DNSOutcomeInput{Result: "unknown", ResponseClass: "transport_error"})
-		return api.TSIGKeyCreated{}, err
+		return api.TSIGKeySecret{}, err
 	}
-	metadata.SetUpstreamOutcome("response")
-	responseBody, readErr := readBounded(response, upstream.MaxProbeBytes)
-	status := response.StatusCode
-	result, responseClass := classifyMutationResponse(status)
-	if result != "succeeded" {
-		recordIntentOutcome(ctx, h.timeout, store, h.auditFailures, intent, database.DNSOutcomeInput{Result: result, ResponseClass: responseClass, ResponseCode: &status})
-		return api.TSIGKeyCreated{}, upstreamFailure(status)
+	var supplied *string
+	if request.Body != nil {
+		supplied = request.Body.Secret
 	}
-	var key api.TSIGKey
-	if readErr != nil || json.Unmarshal(responseBody, &key) != nil || key.Name == nil || key.Key == nil || *key.Name == "" {
-		metadata.SetUpstreamOutcome("response_read_error")
-		recordIntentOutcome(ctx, h.timeout, store, h.auditFailures, intent, database.DNSOutcomeInput{Result: "unknown", ResponseClass: "response_read_error", ResponseCode: &status})
-		return api.TSIGKeyCreated{}, httpapi.NewDetailedError(httpapi.KindBadGateway, errors.New("unreadable PowerDNS creation response"),
-			"PowerDNS accepted the request but its response could not be read; list keys before retrying")
-	}
-	createdAlgorithm := algorithm
-	if key.Algorithm != nil && *key.Algorithm != "" {
-		createdAlgorithm = *key.Algorithm
-	}
-	outcomeCtx, cancel := outcomeContext(ctx, h.timeout)
-	defer cancel()
-	_, outcomeErr := store.RecordTSIGKeyCreateOutcome(outcomeCtx, actor, database.DNSOutcomeInput{
-		IntentEventID: intent.EventID, OperationID: intent.OperationID,
-		Result: result, ResponseClass: responseClass, ResponseCode: &status,
-	}, database.TSIGKeyDescriptionInput{Upstream: h.upstreamID, PowerDNSKeyID: canonical, Name: *key.Name, Description: description})
-	created := api.TSIGKeyCreated{
-		Id: tsigKeyID(canonical), Name: *key.Name, Algorithm: createdAlgorithm, Secret: *key.Key,
-		Description: nullable.NewNullableWithValue(api.NullableString(description)), DescriptionRecorded: true,
-	}
-	if outcomeErr != nil {
-		// The key exists and is unusable without its secret, so the secret is
-		// still returned; the instance reports the unpersisted outcome.
-		h.auditFailures.ReportAuditFailure()
-		created.Description = nullable.NewNullNullable[api.NullableString]()
-		created.DescriptionRecorded = false
-	}
-	return created, nil
+	var rotated api.TSIGKeySecret
+	err = h.withManagedLocks(ctx, []database.TSIGLock{database.TSIGKeyLock(h.upstreamID, name)}, func(store TSIGStore, epoch int64) error {
+		previous, err := store.GetTSIGManagedKey(ctx, actor, h.upstreamID, epoch, name)
+		if err != nil {
+			return err
+		}
+		secret, err := tsigSecret(supplied, previous.Algorithm)
+		if err != nil {
+			return err
+		}
+		row, intent, undo, err := store.RotateTSIGManagedKey(ctx, actor, previous, secret, database.DNSIntentInput{
+			Action: "dans.tsig_key.rotate", TargetKind: database.TSIGKeyTargetKind, TargetID: database.TSIGKeyTarget(h.upstreamID, name),
+			RequestDigest: tsigCreateDigest(tsigDisplayName(name), previous.Algorithm, previous.Description, supplied != nil),
+			Deadline:      mutationDeadline(ctx, h.timeout),
+		})
+		if err != nil {
+			return err
+		}
+		payload := upstreamTSIGPayload(row)
+		if _, err := h.push(ctx, store, intent, undo, tsigKeyID(name), false, func(client api.ClientInterface) (*http.Response, error) {
+			return client.PutTSIGKey(ctx, powerDNSServerID, tsigKeyID(name), payload)
+		}); err != nil {
+			return err
+		}
+		rotated = api.TSIGKeySecret{Id: tsigKeyID(name), Name: tsigDisplayName(name), Algorithm: row.Algorithm, Secret: secret}
+		return nil
+	})
+	return rotated, err
 }
 
 func (h *TSIGHandler) RevealTSIGKeySecret(ctx context.Context, request api.RevealTSIGKeySecretRequestObject) (api.RevealTSIGKeySecretResponseObject, error) {
@@ -365,247 +440,87 @@ func (h *TSIGHandler) RevealTSIGKeySecret(ctx context.Context, request api.Revea
 	return api.RevealTSIGKeySecret200JSONResponse(secret), nil
 }
 
+// reveal commits its audit event before reading the stored secret; keys
+// that are not managed are refused without an event.
 func (h *TSIGHandler) reveal(ctx context.Context, serverID, rawID string) (api.TSIGKeySecret, error) {
-	actor, name, err := h.operatorKey(ctx, serverID, rawID)
+	actor, name, err := h.managedKey(ctx, serverID, rawID)
 	if err != nil {
 		return api.TSIGKeySecret{}, err
 	}
-	id := tsigKeyID(name)
-	if err := h.store.RecordTSIGKeyReveal(ctx, actor, h.upstreamID, name); err != nil {
-		if errors.Is(err, database.ErrForbidden) || errors.Is(err, database.ErrInvalid) {
+	if err := h.store.RecordTSIGKeyReveal(ctx, actor, h.upstreamID, actor.TSIGEpoch, name); err != nil {
+		if errors.Is(err, database.ErrForbidden) || errors.Is(err, database.ErrInvalid) || errors.Is(err, database.ErrNotFound) {
 			return api.TSIGKeySecret{}, err
 		}
 		return api.TSIGKeySecret{}, httpapi.NewError(httpapi.KindUnavailable, err)
 	}
-	AccessMetadataFromContext(ctx).SetResourceID(id)
-	status, body, err := h.fetch(ctx, upstream.MaxProbeBytes, func(client api.ClientInterface) (*http.Response, error) {
-		return client.GetTSIGKey(ctx, powerDNSServerID, id)
-	})
+	AccessMetadataFromContext(ctx).SetResourceID(tsigKeyID(name))
+	row, err := h.store.GetTSIGManagedKey(ctx, actor, h.upstreamID, actor.TSIGEpoch, name)
 	if err != nil {
 		return api.TSIGKeySecret{}, err
 	}
-	if status == http.StatusNotFound {
-		return api.TSIGKeySecret{}, database.ErrNotFound
-	}
-	var key api.TSIGKey
-	if status != http.StatusOK || json.Unmarshal(body, &key) != nil || key.Name == nil || key.Key == nil {
-		return api.TSIGKeySecret{}, httpapi.NewError(httpapi.KindBadGateway, fmt.Errorf("PowerDNS TSIG key read status %d", status))
-	}
-	algorithm := ""
-	if key.Algorithm != nil {
-		algorithm = *key.Algorithm
-	}
-	return api.TSIGKeySecret{Id: id, Name: *key.Name, Algorithm: algorithm, Secret: *key.Key}, nil
+	return api.TSIGKeySecret{Id: tsigKeyID(name), Name: tsigDisplayName(name), Algorithm: row.Algorithm, Secret: row.Secret}, nil
 }
 
-func (h *TSIGHandler) GetTSIGKeyUsage(ctx context.Context, request api.GetTSIGKeyUsageRequestObject) (api.GetTSIGKeyUsageResponseObject, error) {
-	usage, err := h.usage(ctx, request.ServerId, request.TsigKeyId)
-	if err != nil {
-		body, status := strictAPIError(err)
-		return api.GetTSIGKeyUsagedefaultJSONResponse{Body: body, StatusCode: status}, nil
-	}
-	return api.GetTSIGKeyUsage200JSONResponse(usage), nil
-}
-
-func (h *TSIGHandler) usage(ctx context.Context, serverID, rawID string) (api.TSIGKeyUsage, error) {
-	actor, canonical, err := h.operatorKey(ctx, serverID, rawID)
-	if err != nil {
-		return api.TSIGKeyUsage{}, err
-	}
-	rows, err := h.store.ListTSIGKeyDescriptions(ctx, actor, h.upstreamID)
-	if err != nil {
-		return api.TSIGKeyUsage{}, err
-	}
-	zones, keys, err := h.scanReferences(ctx, canonical)
-	if err != nil {
-		return api.TSIGKeyUsage{}, err
-	}
-	name := strings.TrimSuffix(canonical, ".")
-	if key, ok := findTSIGKey(keys, canonical); ok {
-		name = key.Name
-	} else if index := slices.IndexFunc(rows, func(row database.TsigKeyDescription) bool { return row.PowerDNSKeyID == canonical }); index >= 0 {
-		name = rows[index].Name
-	}
-	id := tsigKeyID(canonical)
-	AccessMetadataFromContext(ctx).SetResourceID(id)
-	return api.TSIGKeyUsage{Id: id, Name: name, Zones: zones}, nil
-}
-
-func (h *TSIGHandler) DeleteDescribedTSIGKey(ctx context.Context, request api.DeleteDescribedTSIGKeyRequestObject) (api.DeleteDescribedTSIGKeyResponseObject, error) {
-	references, err := h.deleteKey(ctx, request.ServerId, request.TsigKeyId)
-	if err != nil {
-		body, status := strictAPIError(err)
-		return api.DeleteDescribedTSIGKeydefaultJSONResponse{Body: body, StatusCode: status}, nil
-	}
-	if len(references) != 0 {
-		return api.DeleteDescribedTSIGKey409JSONResponse{Error: "TSIG key is still attached to zones", Zones: references}, nil
-	}
-	return api.DeleteDescribedTSIGKey204Response{}, nil
-}
-
-// deleteKey returns the referencing zones when it refuses the deletion. It
-// holds the key's lock from the scan through the deletion, so an attachment
-// made through DANS cannot land in between.
-func (h *TSIGHandler) deleteKey(ctx context.Context, serverID, rawID string) ([]api.TSIGZoneReference, error) {
-	actor, name, err := h.operatorKey(ctx, serverID, rawID)
-	if err != nil {
-		return nil, err
-	}
-	var references []api.TSIGZoneReference
-	err = h.withLocks(ctx, []database.TSIGLock{database.TSIGKeyLock(h.upstreamID, name)}, func(store TSIGStore) error {
-		var err error
-		references, err = h.deleteUnreferencedKey(ctx, store, actor, name)
-		return err
-	})
-	return references, err
-}
-
-func (h *TSIGHandler) deleteUnreferencedKey(ctx context.Context, store TSIGStore, actor database.Actor, name string) ([]api.TSIGZoneReference, error) {
-	references, _, err := h.scanReferences(ctx, name)
-	if err != nil || len(references) != 0 {
-		return references, err
-	}
-	id := tsigKeyID(name)
-	digest := sha256.Sum256(nil)
-	intent, err := store.CreateDNSIntent(ctx, actor, database.DNSIntentInput{
-		Action: "dans.tsig_key.delete", TargetKind: database.TSIGKeyTargetKind, TargetID: database.TSIGKeyTarget(h.upstreamID, name),
-		RequestDigest: digest[:], Deadline: mutationDeadline(ctx, h.timeout),
-	})
-	if err != nil {
-		return nil, err
-	}
+// push sends one upstream mutation whose intent is already recorded and
+// records its outcome, applying undo after a definite failure. unknown
+// reports a transport failure, after which the recorded change is kept; it is
+// reported as a gateway timeout, so 502 always means PowerDNS answered with a
+// failure. A definite failure whose undo could not be stored leaves DANS's
+// records out of step with PowerDNS, so it is also reported as unknown.
+// notFoundDone treats 404 as success, for deletions.
+func (h *TSIGHandler) push(ctx context.Context, store TSIGStore, intent database.DNSIntent, undo *database.TSIGUndo, resourceID string, notFoundDone bool, operation upstream.Operation) (unknown bool, err error) {
 	metadata := AccessMetadataFromContext(ctx)
 	metadata.SetOperationID(intent.OperationID)
-	metadata.SetResourceID(id)
-	response, err := h.upstream.Forward(func(client api.ClientInterface) (*http.Response, error) {
-		return client.DeleteTSIGKey(ctx, powerDNSServerID, id)
-	})
+	metadata.SetResourceID(resourceID)
+	response, err := h.upstream.Forward(operation)
 	if err != nil {
 		metadata.SetUpstreamOutcome("transport_error")
-		recordIntentOutcome(ctx, h.timeout, store, h.auditFailures, intent, database.DNSOutcomeInput{Result: "unknown", ResponseClass: "transport_error"})
-		return nil, err
+		_ = h.recordOutcome(ctx, store, intent, undo, database.DNSOutcomeInput{Result: "unknown", ResponseClass: "transport_error"})
+		if httpapi.StatusCode(err) != http.StatusGatewayTimeout {
+			err = httpapi.NewError(httpapi.KindGatewayTimeout, err)
+		}
+		return true, tsigPushError{cause: err}
 	}
 	metadata.SetUpstreamOutcome("response")
 	_, _ = readBounded(response, upstream.MaxProbeBytes)
 	status := response.StatusCode
 	result, responseClass := classifyMutationResponse(status)
-	removed := result == "succeeded" || status == http.StatusNotFound
-	if removed {
+	if notFoundDone && status == http.StatusNotFound {
 		result = "succeeded"
 	}
+	outcomeErr := h.recordOutcome(ctx, store, intent, undo, database.DNSOutcomeInput{Result: result, ResponseClass: responseClass, ResponseCode: &status})
+	if result != "succeeded" {
+		if outcomeErr != nil && undo != nil {
+			return true, tsigPushError{cause: httpapi.NewDetailedError(httpapi.KindGatewayTimeout, outcomeErr,
+				"PowerDNS rejected the change, but DANS could not undo its stored change; inspect drift before another change")}
+		}
+		return false, tsigPushError{cause: upstreamFailure(status)}
+	}
+	return false, nil
+}
+
+// tsigPushError is an upstream mutation that failed or whose outcome is
+// unknown, as opposed to an error raised before anything was sent.
+type tsigPushError struct{ cause error }
+
+func (e tsigPushError) Error() string { return e.cause.Error() }
+func (e tsigPushError) Unwrap() error { return e.cause }
+
+func isTSIGPushError(err error) bool {
+	_, ok := errors.AsType[tsigPushError](err)
+	return ok
+}
+
+func (h *TSIGHandler) recordOutcome(ctx context.Context, store TSIGStore, intent database.DNSIntent, undo *database.TSIGUndo, input database.DNSOutcomeInput) error {
 	outcomeCtx, cancel := outcomeContext(ctx, h.timeout)
 	defer cancel()
-	if _, err := store.RecordTSIGKeyDeleteOutcome(outcomeCtx, database.DNSOutcomeInput{
-		IntentEventID: intent.EventID, OperationID: intent.OperationID,
-		Result: result, ResponseClass: responseClass, ResponseCode: &status,
-	}, h.upstreamID, name, removed); err != nil {
+	input.IntentEventID = intent.EventID
+	input.OperationID = intent.OperationID
+	_, err := store.RecordTSIGChangeOutcome(outcomeCtx, input, undo)
+	if err != nil {
 		h.auditFailures.ReportAuditFailure()
 	}
-	if !removed {
-		return nil, upstreamFailure(status)
-	}
-	return nil, nil
-}
-
-func (h *TSIGHandler) ListZoneTransferKeys(ctx context.Context, request api.ListZoneTransferKeysRequestObject) (api.ListZoneTransferKeysResponseObject, error) {
-	list, err := h.listTransferKeys(ctx, request.ServerId, request.ZoneId)
-	if err != nil {
-		body, status := strictAPIError(err)
-		return api.ListZoneTransferKeysdefaultJSONResponse{Body: body, StatusCode: status}, nil
-	}
-	return api.ListZoneTransferKeys200JSONResponse(list), nil
-}
-
-func (h *TSIGHandler) listTransferKeys(ctx context.Context, serverID, zoneID string) (api.ZoneTransferKeyList, error) {
-	actor, err := h.operator(ctx, serverID)
-	if err != nil {
-		return api.ZoneTransferKeyList{}, err
-	}
-	values, err := h.readTransferValues(ctx, zoneID)
-	if err != nil {
-		return api.ZoneTransferKeyList{}, err
-	}
-	keys, rows, err := h.keysAndDescriptions(ctx, h.store, actor)
-	if err != nil {
-		return api.ZoneTransferKeyList{}, err
-	}
-	return transferKeyList(zoneID, values, keys, rows), nil
-}
-
-func (h *TSIGHandler) AttachZoneTransferKey(ctx context.Context, request api.AttachZoneTransferKeyRequestObject) (api.AttachZoneTransferKeyResponseObject, error) {
-	list, err := h.changeTransferKey(ctx, request.ServerId, request.ZoneId, request.TsigKeyId, true)
-	if err != nil {
-		body, status := strictAPIError(err)
-		return api.AttachZoneTransferKeydefaultJSONResponse{Body: body, StatusCode: status}, nil
-	}
-	return api.AttachZoneTransferKey200JSONResponse(list), nil
-}
-
-func (h *TSIGHandler) DetachZoneTransferKey(ctx context.Context, request api.DetachZoneTransferKeyRequestObject) (api.DetachZoneTransferKeyResponseObject, error) {
-	list, err := h.changeTransferKey(ctx, request.ServerId, request.ZoneId, request.TsigKeyId, false)
-	if err != nil {
-		body, status := strictAPIError(err)
-		return api.DetachZoneTransferKeydefaultJSONResponse{Body: body, StatusCode: status}, nil
-	}
-	return api.DetachZoneTransferKey200JSONResponse(list), nil
-}
-
-// changeTransferKey re-reads TSIG-ALLOW-AXFR, merges one key while keeping
-// every other value, and writes the result once. The zone's lock serializes
-// DANS changes to its values, and an attachment also holds the key's lock so
-// the key cannot be deleted through DANS before the write. A direct PowerDNS
-// write between the read and the write takes no lock and can be overwritten;
-// it is never retried.
-func (h *TSIGHandler) changeTransferKey(ctx context.Context, serverID, zoneID, rawID string, attach bool) (api.ZoneTransferKeyList, error) {
-	actor, name, err := h.operatorKey(ctx, serverID, rawID)
-	if err != nil {
-		return api.ZoneTransferKeyList{}, err
-	}
-	locks := []database.TSIGLock{database.TSIGZoneLock(h.upstreamID, tsigZoneLockName(zoneID))}
-	if attach {
-		// Every lock order puts a key before a zone, so changes cannot deadlock.
-		locks = append([]database.TSIGLock{database.TSIGKeyLock(h.upstreamID, name)}, locks...)
-	}
-	var list api.ZoneTransferKeyList
-	err = h.withLocks(ctx, locks, func(store TSIGStore) error {
-		var err error
-		list, err = h.changeLockedTransferKey(ctx, store, actor, zoneID, name, attach)
-		return err
-	})
-	return list, err
-}
-
-func (h *TSIGHandler) changeLockedTransferKey(ctx context.Context, store TSIGStore, actor database.Actor, zoneID, name string, attach bool) (api.ZoneTransferKeyList, error) {
-	values, err := h.readTransferValues(ctx, zoneID)
-	if err != nil {
-		return api.ZoneTransferKeyList{}, err
-	}
-	keys, rows, err := h.keysAndDescriptions(ctx, store, actor)
-	if err != nil {
-		return api.ZoneTransferKeyList{}, err
-	}
-	var changed []string
-	action := "dans.zone_transfer_key.detach"
-	if attach {
-		key, current := findTSIGKey(keys, name)
-		if !current {
-			return api.ZoneTransferKeyList{}, httpapi.NewDetailedError(httpapi.KindConflict, database.ErrConflict, "the TSIG key does not exist")
-		}
-		if slices.ContainsFunc(values, func(value string) bool { return transferValueIs(value, name) }) {
-			return transferKeyList(zoneID, values, keys, rows), nil
-		}
-		changed = append(slices.Clone(values), key.Name)
-		action = "dans.zone_transfer_key.attach"
-	} else {
-		changed = slices.DeleteFunc(slices.Clone(values), func(value string) bool { return transferValueIs(value, name) })
-		if len(changed) == len(values) {
-			return transferKeyList(zoneID, values, keys, rows), nil
-		}
-	}
-	if err := h.writeTransferValues(ctx, store, actor, action, zoneID, name, changed); err != nil {
-		return api.ZoneTransferKeyList{}, err
-	}
-	return transferKeyList(zoneID, changed, keys, rows), nil
+	return err
 }
 
 // withLocks runs fn under locks and reports a lock another change holds past
@@ -618,148 +533,21 @@ func (h *TSIGHandler) withLocks(ctx context.Context, locks []database.TSIGLock, 
 	return err
 }
 
-func (h *TSIGHandler) writeTransferValues(ctx context.Context, store TSIGStore, actor database.Actor, action, zoneID, keyName string, values []string) error {
-	kind := transferKeyMetadataKind
-	var encoded []byte
-	if len(values) != 0 {
-		var err error
-		encoded, err = json.Marshal(api.Metadata{Kind: &kind, Metadata: &values})
+// withManagedLocks runs a managed change under the shared mode lock and locks.
+// The mode is re-read under the lock, so the change uses the epoch that holds
+// until it finishes and is refused if the mode was turned off after the
+// request's authorization snapshot.
+func (h *TSIGHandler) withManagedLocks(ctx context.Context, locks []database.TSIGLock, fn func(TSIGStore, int64) error) error {
+	return h.withLocks(ctx, locks, func(store TSIGStore) error {
+		mode, err := store.GetTSIGMode(ctx)
 		if err != nil {
 			return err
 		}
-	}
-	digest := sha256.Sum256(encoded)
-	intent, err := store.CreateDNSIntent(ctx, actor, database.DNSIntentInput{
-		Action: action, TargetKind: "powerdns_zone", TargetID: h.upstreamID + ":" + zoneID,
-		Details: map[string]string{"tsig_key_id": keyName}, RequestDigest: digest[:], Deadline: mutationDeadline(ctx, h.timeout),
-	})
-	if err != nil {
-		return err
-	}
-	metadata := AccessMetadataFromContext(ctx)
-	metadata.SetOperationID(intent.OperationID)
-	metadata.SetResourceID(zoneID)
-	response, err := h.upstream.Forward(func(client api.ClientInterface) (*http.Response, error) {
-		if len(values) == 0 {
-			return client.DeleteMetadata(ctx, powerDNSServerID, api.ZoneId(zoneID), kind)
+		if !mode.On {
+			return errTSIGModeDisabled
 		}
-		return client.ModifyMetadataWithBody(ctx, powerDNSServerID, api.ZoneId(zoneID), kind, "application/json", bytes.NewReader(encoded))
+		return fn(store, mode.Epoch)
 	})
-	if err != nil {
-		metadata.SetUpstreamOutcome("transport_error")
-		recordIntentOutcome(ctx, h.timeout, store, h.auditFailures, intent, database.DNSOutcomeInput{Result: "unknown", ResponseClass: "transport_error"})
-		return err
-	}
-	metadata.SetUpstreamOutcome("response")
-	_, _ = readBounded(response, upstream.MaxProbeBytes)
-	status := response.StatusCode
-	result, responseClass := classifyMutationResponse(status)
-	recordIntentOutcome(ctx, h.timeout, store, h.auditFailures, intent, database.DNSOutcomeInput{Result: result, ResponseClass: responseClass, ResponseCode: &status})
-	if result != "succeeded" {
-		return upstreamFailure(status)
-	}
-	return nil
-}
-
-// scanReferences reads the current keys and every current zone's
-// TSIG-ALLOW-AXFR, and fails closed: an incomplete scan is an error, never an
-// unreferenced result. A listed key whose ID cannot be decoded might be the
-// scanned key under another spelling, so it also makes the scan incomplete.
-func (h *TSIGHandler) scanReferences(ctx context.Context, name string) ([]api.TSIGZoneReference, []upstreamTSIGKey, error) {
-	scanCtx, cancel := context.WithTimeout(ctx, h.timeout)
-	defer cancel()
-	keys, err := h.listUpstreamKeys(scanCtx)
-	if err != nil {
-		return nil, nil, incompleteScan(err, 0)
-	}
-	withoutDNSSEC := false
-	status, body, err := h.fetch(scanCtx, maxTSIGListBytes, func(client api.ClientInterface) (*http.Response, error) {
-		return client.ListZones(scanCtx, powerDNSServerID, &api.ListZonesParams{Dnssec: &withoutDNSSEC})
-	})
-	if err != nil || status != http.StatusOK {
-		return nil, nil, incompleteScan(err, status)
-	}
-	var zones []api.Zone
-	if err := json.Unmarshal(body, &zones); err != nil {
-		return nil, nil, incompleteScan(err, status)
-	}
-	// JSON null decodes to a nil slice; only an array lists the zones.
-	if zones == nil {
-		return nil, nil, incompleteScan(errors.New("PowerDNS zone list is not an array"), status)
-	}
-	referenced := make([]bool, len(zones))
-	group, groupCtx := errgroup.WithContext(scanCtx)
-	group.SetLimit(tsigScanConcurrency)
-	for index, zone := range zones {
-		if zone.Id == nil || zone.Name == nil || *zone.Id == "" {
-			return nil, nil, incompleteScan(errors.New("zone without ID"), status)
-		}
-		group.Go(func() error {
-			values, err := h.readTransferValues(groupCtx, *zone.Id)
-			if err != nil {
-				return err
-			}
-			referenced[index] = slices.ContainsFunc(values, func(value string) bool { return transferValueIs(value, name) })
-			return nil
-		})
-	}
-	if err := group.Wait(); err != nil {
-		return nil, nil, incompleteScan(err, 0)
-	}
-	if err := scanCtx.Err(); err != nil {
-		return nil, nil, incompleteScan(err, 0)
-	}
-	references := []api.TSIGZoneReference{}
-	for index, zone := range zones {
-		if referenced[index] {
-			references = append(references, api.TSIGZoneReference{Id: *zone.Id, Name: *zone.Name})
-		}
-	}
-	slices.SortFunc(references, func(a, b api.TSIGZoneReference) int { return strings.Compare(zoneSortKey(a.Name), zoneSortKey(b.Name)) })
-	return references, keys, nil
-}
-
-func incompleteScan(cause error, status int) error {
-	if cause == nil {
-		cause = fmt.Errorf("PowerDNS status %d", status)
-	}
-	return httpapi.NewDetailedError(httpapi.KindUnavailable, cause, "the zone reference scan did not complete; retry later")
-}
-
-func (h *TSIGHandler) readTransferValues(ctx context.Context, zoneID string) ([]string, error) {
-	status, body, err := h.fetch(ctx, upstream.MaxProbeBytes, func(client api.ClientInterface) (*http.Response, error) {
-		return client.GetMetadata(ctx, powerDNSServerID, api.ZoneId(zoneID), transferKeyMetadataKind)
-	})
-	if err != nil {
-		return nil, err
-	}
-	switch status {
-	case http.StatusOK:
-	case http.StatusNotFound:
-		return nil, database.ErrNotFound
-	default:
-		return nil, httpapi.NewError(httpapi.KindBadGateway, fmt.Errorf("PowerDNS metadata read status %d", status))
-	}
-	// PowerDNS answers with the requested kind and an array of strings, empty
-	// when the zone has no values; anything else is not a reading of
-	// TSIG-ALLOW-AXFR. Values decode as pointers because a null element would
-	// otherwise become "", which names no key.
-	var metadata struct {
-		Kind     *string    `json:"kind"`
-		Metadata *[]*string `json:"metadata"`
-	}
-	invalid := httpapi.NewError(httpapi.KindBadGateway, errors.New("PowerDNS metadata response is invalid"))
-	if err := json.Unmarshal(body, &metadata); err != nil || metadata.Kind == nil || !strings.EqualFold(*metadata.Kind, transferKeyMetadataKind) || metadata.Metadata == nil {
-		return nil, invalid
-	}
-	values := make([]string, len(*metadata.Metadata))
-	for index, value := range *metadata.Metadata {
-		if value == nil {
-			return nil, invalid
-		}
-		values[index] = *value
-	}
-	return values, nil
 }
 
 func (h *TSIGHandler) listUpstreamKeys(ctx context.Context) ([]upstreamTSIGKey, error) {
@@ -788,7 +576,7 @@ func (h *TSIGHandler) listUpstreamKeys(ctx context.Context) ([]upstreamTSIGKey, 
 		if decodeErr != nil {
 			return nil, httpapi.NewError(httpapi.KindBadGateway, errors.New("PowerDNS TSIG key ID cannot be decoded"))
 		}
-		key.Name = strings.TrimSuffix(key.Canonical, ".")
+		key.Name = tsigDisplayName(key.Canonical)
 		if item.Name != nil && *item.Name != "" {
 			key.Name = *item.Name
 		}
@@ -799,18 +587,6 @@ func (h *TSIGHandler) listUpstreamKeys(ctx context.Context) ([]upstreamTSIGKey, 
 	}
 	slices.SortFunc(keys, func(a, b upstreamTSIGKey) int { return strings.Compare(a.Canonical, b.Canonical) })
 	return keys, nil
-}
-
-func (h *TSIGHandler) keysAndDescriptions(ctx context.Context, store TSIGStore, actor database.Actor) ([]upstreamTSIGKey, []database.TsigKeyDescription, error) {
-	rows, err := store.ListTSIGKeyDescriptions(ctx, actor, h.upstreamID)
-	if err != nil {
-		return nil, nil, err
-	}
-	keys, err := h.listUpstreamKeys(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	return keys, rows, nil
 }
 
 func (h *TSIGHandler) fetch(ctx context.Context, limit int64, operation upstream.Operation) (int, []byte, error) {
@@ -854,8 +630,21 @@ func (h *TSIGHandler) operator(ctx context.Context, serverID string) (database.A
 	return actor, nil
 }
 
-func (h *TSIGHandler) operatorKey(ctx context.Context, serverID, rawID string) (database.Actor, string, error) {
+// managed admits an operator while the mode in the request's authorization
+// snapshot is on.
+func (h *TSIGHandler) managed(ctx context.Context, serverID string) (database.Actor, error) {
 	actor, err := h.operator(ctx, serverID)
+	if err != nil {
+		return database.Actor{}, err
+	}
+	if !actor.TSIGManaged {
+		return database.Actor{}, errTSIGModeDisabled
+	}
+	return actor, nil
+}
+
+func (h *TSIGHandler) managedKey(ctx context.Context, serverID, rawID string) (database.Actor, string, error) {
+	actor, err := h.managed(ctx, serverID)
 	if err != nil {
 		return database.Actor{}, "", err
 	}
@@ -890,56 +679,45 @@ func findTSIGKey(keys []upstreamTSIGKey, name string) (upstreamTSIGKey, bool) {
 	return keys[index], true
 }
 
-// mergeTSIGKeys joins sorted upstream keys with description rows, producing
-// one entry per key, orphans included, ordered by reported key ID.
-func mergeTSIGKeys(keys []upstreamTSIGKey, rows []database.TsigKeyDescription) []api.DescribedTSIGKey {
-	byID := make(map[string]*database.TsigKeyDescription, len(rows))
-	for index := range rows {
-		byID[rows[index].PowerDNSKeyID] = &rows[index]
+// mergeTSIGKeys lists every managed key, present upstream or not, and every
+// upstream key DANS does not manage, ordered by reported key ID.
+func mergeTSIGKeys(keys []upstreamTSIGKey, rows []database.TsigManagedKey) []api.ManagedTSIGKey {
+	managed := make(map[string]bool, len(rows))
+	merged := make([]api.ManagedTSIGKey, 0, len(keys)+len(rows))
+	for _, row := range rows {
+		managed[row.Name] = true
+		merged = append(merged, managedTSIGKey(row))
 	}
-	merged := make([]api.DescribedTSIGKey, 0, len(keys)+len(rows))
-	for index := range keys {
-		merged = append(merged, describedTSIGKey(&keys[index], byID[keys[index].Canonical]))
-		delete(byID, keys[index].Canonical)
+	for _, key := range keys {
+		if !managed[key.Canonical] {
+			merged = append(merged, unmanagedTSIGKey(key))
+		}
 	}
-	for _, row := range byID {
-		merged = append(merged, describedTSIGKey(nil, row))
-	}
-	slices.SortFunc(merged, func(a, b api.DescribedTSIGKey) int { return strings.Compare(a.Id, b.Id) })
+	slices.SortFunc(merged, func(a, b api.ManagedTSIGKey) int { return strings.Compare(a.Id, b.Id) })
 	return merged
 }
 
-func describedTSIGKey(key *upstreamTSIGKey, row *database.TsigKeyDescription) api.DescribedTSIGKey {
-	item := api.DescribedTSIGKey{
-		Algorithm:            nullable.NewNullNullable[api.NullableString](),
-		Description:          nullable.NewNullNullable[api.NullableString](),
-		DescriptionCreatedAt: nullable.NewNullNullable[api.NullableTimestamp](),
-		DescriptionCreatedBy: nullable.NewNullNullable[api.NullableResourceID](),
-		DescriptionUpdatedAt: nullable.NewNullNullable[api.NullableTimestamp](),
-		DescriptionUpdatedBy: nullable.NewNullNullable[api.NullableResourceID](),
+func managedTSIGKey(row database.TsigManagedKey) api.ManagedTSIGKey {
+	return api.ManagedTSIGKey{
+		Id: tsigKeyID(row.Name), Name: tsigDisplayName(row.Name), Algorithm: row.Algorithm, Status: api.ManagedTSIGKeyStatusManaged,
+		Description: nullableText(row.Description),
+		CreatedBy:   tsigActorID(row.CreatedByIdentityID), CreatedAt: nullableTimestamp(row.CreatedAt.Valid, row.CreatedAt.Time),
+		UpdatedBy: tsigActorID(row.UpdatedByIdentityID), UpdatedAt: nullableTimestamp(row.UpdatedAt.Valid, row.UpdatedAt.Time),
 	}
-	switch {
-	case key != nil && row != nil:
-		item.Status = api.DescribedTSIGKeyStatus("described")
-	case key != nil:
-		item.Status = api.DescribedTSIGKeyStatus("undescribed")
-	default:
-		item.Status = api.DescribedTSIGKeyStatus("orphaned")
+}
+
+func unmanagedTSIGKey(key upstreamTSIGKey) api.ManagedTSIGKey {
+	return api.ManagedTSIGKey{
+		Id: tsigKeyID(key.Canonical), Name: key.Name, Algorithm: key.Algorithm, Status: api.ManagedTSIGKeyStatusUnmanaged,
+		Description: nullable.NewNullNullable[api.NullableString](),
+		CreatedBy:   nullable.NewNullNullable[api.NullableResourceID](), CreatedAt: nullable.NewNullNullable[api.NullableTimestamp](),
+		UpdatedBy: nullable.NewNullNullable[api.NullableResourceID](), UpdatedAt: nullable.NewNullNullable[api.NullableTimestamp](),
 	}
-	if key != nil {
-		item.Id, item.Name = tsigKeyID(key.Canonical), key.Name
-		item.Algorithm = nullable.NewNullableWithValue(api.NullableString(key.Algorithm))
-	} else {
-		item.Id, item.Name = tsigKeyID(row.PowerDNSKeyID), row.Name
-	}
-	if row != nil {
-		item.Description = nullable.NewNullableWithValue(api.NullableString(row.Description))
-		item.DescriptionCreatedAt = nullableTimestamp(row.CreatedAt.Valid, row.CreatedAt.Time)
-		item.DescriptionUpdatedAt = nullableTimestamp(row.UpdatedAt.Valid, row.UpdatedAt.Time)
-		item.DescriptionCreatedBy = tsigActorID(row.CreatedByIdentityID)
-		item.DescriptionUpdatedBy = tsigActorID(row.UpdatedByIdentityID)
-	}
-	return item
+}
+
+func upstreamTSIGPayload(row database.TsigManagedKey) api.TSIGKey {
+	name, algorithm, secret := tsigDisplayName(row.Name), row.Algorithm, row.Secret
+	return api.TSIGKey{Name: &name, Algorithm: &algorithm, Key: &secret}
 }
 
 func tsigActorID(value string) nullable.Nullable[api.NullableResourceID] {
@@ -950,35 +728,25 @@ func tsigActorID(value string) nullable.Nullable[api.NullableResourceID] {
 	return nullable.NewNullableWithValue(api.NullableResourceID(id))
 }
 
-func transferKeyList(zoneID string, values []string, keys []upstreamTSIGKey, rows []database.TsigKeyDescription) api.ZoneTransferKeyList {
-	descriptions := make(map[string]string, len(rows))
-	for _, row := range rows {
-		descriptions[row.PowerDNSKeyID] = row.Description
+// tsigSecretOctets is the generated secret length per algorithm: the HMAC
+// output size, as RFC 8945 recommends for key material.
+var tsigSecretOctets = map[string]int{"hmac-sha256": 32, "hmac-sha384": 48, "hmac-sha512": 64}
+
+// tsigSecret validates a supplied secret or generates one for algorithm.
+func tsigSecret(supplied *string, algorithm string) (string, error) {
+	if supplied != nil {
+		if !tsigkey.ValidSecret(*supplied) {
+			return "", database.ErrInvalid
+		}
+		return *supplied, nil
 	}
-	items := make([]api.ZoneTransferKey, len(values))
-	for index, value := range values {
-		item := api.ZoneTransferKey{
-			Value: value, Status: api.ZoneTransferKeyStatus("unresolved"),
-			KeyId: nullable.NewNullNullable[api.NullableString](), DetachId: nullable.NewNullNullable[api.NullableString](),
-			Name: nullable.NewNullNullable[api.NullableString](), Algorithm: nullable.NewNullNullable[api.NullableString](),
-			Description: nullable.NewNullNullable[api.NullableString](),
-		}
-		name, parsed := transferValueKey(value)
-		if parsed {
-			// The detach route decodes =XX escapes, so the raw value would
-			// address a different key when it contains '='.
-			item.DetachId = nullable.NewNullableWithValue(api.NullableString(tsigKeyID(name)))
-		}
-		if key, ok := findTSIGKey(keys, name); parsed && ok {
-			item.Status = api.ZoneTransferKeyStatus("resolved")
-			item.KeyId = nullable.NewNullableWithValue(api.NullableString(tsigKeyID(key.Canonical)))
-			item.Name = nullable.NewNullableWithValue(api.NullableString(key.Name))
-			item.Algorithm = nullable.NewNullableWithValue(api.NullableString(key.Algorithm))
-			if description, described := descriptions[key.Canonical]; described {
-				item.Description = nullable.NewNullableWithValue(api.NullableString(description))
-			}
-		}
-		items[index] = item
+	octets, ok := tsigSecretOctets[algorithm]
+	if !ok {
+		return "", database.ErrInvalid
 	}
-	return api.ZoneTransferKeyList{ZoneId: zoneID, Items: items}
+	raw := make([]byte, octets)
+	if _, err := rand.Read(raw); err != nil {
+		return "", fmt.Errorf("generate TSIG secret: %w", err)
+	}
+	return base64.StdEncoding.EncodeToString(raw), nil
 }

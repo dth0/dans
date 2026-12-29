@@ -53,6 +53,7 @@ Non-secret values resolve in this order: built-in default, selected JSON file, d
 | `rate_limit_redis_timeout` | `DANS_RATE_LIMIT_REDIS_TIMEOUT` | `--rate-limit-redis-timeout` | `25ms` |
 | `rate_limit_policy_file` | `DANS_RATE_LIMIT_POLICY_FILE` | `--rate-limit-policy-file` | none (built-in defaults) |
 | `redis_url_file` | `DANS_REDIS_URL_FILE` | `--redis-url-file` | none |
+| `feature_mode_allowed` | `DANS_FEATURE_MODE_ALLOWED` | `--feature-mode-allowed` | `false` |
 
 Only these environment names are bound. Empty environment values are treated as unset. JSON configuration represents durations and integer limits as strings, matching their environment and flag forms.
 
@@ -120,6 +121,12 @@ Capacities are integers of at least 1, refill rates are positive numbers (fracti
 
 After inheritance, each bucket's full-refill time (rounded up to milliseconds, plus a 1-second expiry margin) must fit in Go's duration range, about 292 years. A capacity/refill combination that exceeds this bound makes `serve` exit with status 2.
 
+## Feature modes
+
+A feature mode is an optional, deployment-wide behavior that DANS operators turn on and off at run time. Its state is stored in the database and shared by every instance. Managed TSIG mode is currently the only feature mode.
+
+`feature_mode_allowed` (`true` or `false`, default `false`) lets this instance turn feature modes on, for example managed TSIG mode through `dans tsig mode enable`. One setting covers every feature mode, so allowing it lets operators turn on any of them, including modes added in later releases. It only allows enabling: it never turns a mode on or off by itself, an instance with the setting off still follows a mode that is already on, and turning a mode off is always allowed. Set the same value on every instance so the outcome of an enable request does not depend on which instance handles it. See [the API reference](api.md#tsig-keys-and-transfer-keys) for what managed TSIG mode changes, and [TSIG keys and zone transfer keys](#tsig-keys-and-zone-transfer-keys) for the commands.
+
 ## Online workflows
 
 All online commands use the generated client for the public API. They never connect to PostgreSQL or PowerDNS directly.
@@ -135,8 +142,9 @@ dans reconcile   ...                         # alias of bindings
 dans audit       list|export
 dans me          get|groups|delegations|tokens|token-create|token-revoke
 dans zones       list|get|create|delete
-dans zones       transfer-keys list|attach|detach
-dans tsig-keys   list|get|create|describe|reveal|usage|delete
+dans zones       transfer-keys list|attach|detach|drift|resync
+dans tsig        mode show|enable|disable
+dans tsig-keys   list|get|create|describe|reveal|rotate|usage|delete|drift|resync
 dans rrsets      list|get|apply|replace|add-value|remove-value|delete
 dans health      live|ready
 dans docs
@@ -160,41 +168,57 @@ Zone and RRset deletion require `--confirm` and never prompt. If confirmation is
 
 ### TSIG keys and zone transfer keys
 
-These commands are operator-only and use the public DANS API. Both groups accept `--server SERVER_ID`, which must be `localhost` (the default), and the common configuration flags above, including `--endpoint`, `--api-token-file`, and `--output text|json`. A key ID is the PowerDNS key ID shown by `list` (for example `my=5Fkey.` for the key `my_key`) or the plain key name. Case, the hex case of `=XX` escapes, and a missing trailing dot are normalized.
+These commands are operator-only and use the public DANS API. The `tsig-keys` and `zones transfer-keys` groups accept `--server SERVER_ID`, which must be `localhost` (the default), and all commands accept the common configuration flags above, including `--endpoint`, `--api-token-file`, and `--output text|json`. A key ID is the PowerDNS key ID shown by `list` (for example `my=5Fkey.` for the key `my_key`) or the plain key name. Case, the hex case of `=XX` escapes, and a missing trailing dot are normalized.
 
 | Command | Command-specific flags |
 | --- | --- |
+| `dans tsig mode show` | none |
+| `dans tsig mode enable` | `--confirm` |
+| `dans tsig mode disable` | `--confirm` |
 | `dans tsig-keys list` | `--limit N`, `--cursor CURSOR`, `--name-prefix PREFIX` |
 | `dans tsig-keys get KEY_ID` | none |
 | `dans tsig-keys create` | `--name NAME`, `--algorithm ALGORITHM`, `--description TEXT`, `--secret-file FILE` |
-| `dans tsig-keys describe KEY_ID` | `--description TEXT`, `--remove`, `--confirm` |
+| `dans tsig-keys describe KEY_ID` | `--description TEXT` |
 | `dans tsig-keys reveal KEY_ID` | none |
+| `dans tsig-keys rotate KEY_ID` | `--secret-file FILE`, `--confirm` |
 | `dans tsig-keys usage KEY_ID` | none |
 | `dans tsig-keys delete KEY_ID` | `--confirm` |
+| `dans tsig-keys drift` | none |
+| `dans tsig-keys resync` | `--confirm` |
 | `dans zones transfer-keys list ZONE_ID` | none |
 | `dans zones transfer-keys attach ZONE_ID KEY_ID` | none |
 | `dans zones transfer-keys detach ZONE_ID KEY_ID` | `--confirm` |
+| `dans zones transfer-keys drift ZONE_ID` | none |
+| `dans zones transfer-keys resync ZONE_ID` | `--confirm` |
 
-`list` returns one page of keys and orphaned descriptions, with `described`, `undescribed`, or `orphaned` status and an opaque `next_cursor`. `--limit` accepts 1..500; `--cursor` continues a page; `--name-prefix` is a literal, case-insensitive filter of at most 255 characters applied before pagination. `get` returns metadata and description, never a secret.
+`tsig mode show` prints the deployment-wide mode (`off` or `on`), its epoch, who changed it last, and whether this instance may enable it. `tsig mode enable --confirm` turns managed TSIG mode on; the instance must allow it with `feature_mode_allowed` (see [Feature modes](#feature-modes)), otherwise the API returns `403` and the command exits `1`. `tsig mode disable --confirm` turns it off and is always allowed. Both print the resulting mode with `changed: false` when it already had the requested value. Turning the mode on starts a new epoch: keys and attachments recorded under an earlier epoch are not used again.
 
-`create` requires `--name` and `--description` (1..1024 UTF-8 characters, no NUL). `--algorithm` defaults to `hmac-sha256` and also accepts `hmac-sha384` and `hmac-sha512`. An optional Base64 secret comes only from `DANS_TSIG_SECRET` or the mutually exclusive `--secret-file FILE`, under the read-once file-secret rules above (maximum 64 KiB); the secret itself must be at most 1,024 characters. Empty environment values are unset; an empty explicit file flag is invalid. With neither source, PowerDNS generates the secret. There is no literal `--secret` flag or `--data` input. Generated and supplied secrets appear only in the successful creation result on stdout, never in stderr or logs. Keep stdout secure. If `description_recorded` is false, creation succeeded but the description was not retained; inspect the key and describe it explicitly, rather than retrying creation.
+While the mode is off, every `tsig-keys` and `zones transfer-keys` command fails with `409`, prints `managed TSIG mode is disabled` on stderr, and exits `1`; manage keys through the PowerDNS-compatible routes instead. The rest of this section describes the mode being on.
 
-`describe --description TEXT` sets or updates a current key's description. `describe --remove --confirm` removes only an orphaned description; `--remove` and `--description` cannot be combined. It does not delete a key. `reveal` explicitly requests an audited secret read and prints the secret only in its stdout result. `usage` scans all current zones for references and returns the referencing zone IDs and names.
+`list` returns one page of keys with `managed` (created through DANS, secret stored) or `unmanaged` (present only in PowerDNS) status and an opaque `next_cursor`. `--limit` accepts 1..500; `--cursor` continues a page; `--name-prefix` is a literal, case-insensitive filter of at most 255 characters applied before pagination. `get` returns metadata and, for a managed key, its description, never a secret.
 
-`delete --confirm` deletes an unreferenced key and its description. A `409` refusal names referencing zones on stderr and exits `1`; detach them explicitly before issuing a new delete. An incomplete reference scan (`503`) also exits `1` without an upstream deletion. `transfer-keys list` shows the live list, including unresolved values. `attach` and `detach --confirm` return the resulting complete list, preserving unrelated values. Detach can remove a reference to an already-deleted key.
+`create` requires `--name` and `--description` (1..1024 UTF-8 characters, no NUL). `--algorithm` defaults to `hmac-sha256` and also accepts `hmac-sha384` and `hmac-sha512`. An optional Base64 secret comes only from `DANS_TSIG_SECRET` or the mutually exclusive `--secret-file FILE`, under the read-once file-secret rules above (maximum 64 KiB); the secret itself must be at most 1,024 characters. Empty environment values are unset; an empty explicit file flag is invalid. With neither source, DANS generates a random secret of 32, 48, or 64 bytes to match the algorithm. There is no literal `--secret` flag or `--data` input. Generated and supplied secrets appear only in the successful result on stdout, never in stderr or logs. Keep stdout secure.
 
-Key deletion, orphan-description removal, and transfer-key detach require `--confirm`; without it they exit `2` and send no request. Invalid flags, a `--server` other than `localhost`, an over-long name prefix, invalid algorithms, descriptions, or secrets, and conflicting secret sources also exit `2` without a request. Successful commands exit `0`; API or transport failures exit `1`; cancellation exits `130`, as in the table below. No command retries automatically or performs cascading detach/delete. DANS serializes its own create, describe, orphan-removal, attach, detach, and delete requests, and one that waits too long for another fails with `503` (exit `1`). Direct PowerDNS writes and the PowerDNS-compatible routes bypass the delete guard and those locks, and can race the attach/detach read-merge-write.
+`describe --description TEXT` replaces a managed key's description; an unmanaged key returns `404`. `reveal` explicitly requests an audited secret read of a managed key and prints the secret only in its stdout result. `rotate --confirm` replaces a managed key's secret in DANS and PowerDNS, using the same secret sources as `create` or a generated secret, and prints the new secret once on stdout. Every secondary using the key needs the new secret. `usage` scans all current zones and returns the zones whose transfer-key list names the key.
+
+`delete --confirm` first removes the key from the transfer-key list of every zone that names it, one audited write per zone, then deletes the key. On success it prints the deleted key and the detached zones. If a step fails it stops without retrying, names the detached and failed zones on stderr, states what the failure left behind, and exits `1`. After a definite failure, or when a zone's detach has an unknown outcome, the key was not deleted. When the key deletion itself has an unknown outcome, the key may or may not have been deleted. Check `tsig-keys get` and `tsig-keys usage` before you repeat the delete; a repeated delete detaches only the zones that still name the key. Unmanaged keys can be deleted the same way.
+
+`transfer-keys list` shows the live list of a zone with each value marked `managed`, `unmanaged`, or `missing_upstream` (recorded by DANS but absent in PowerDNS), and the `detach_id` to use with `detach`. `attach` accepts only managed keys and `detach --confirm` accepts any value; both return the resulting complete list, preserving unrelated values.
+
+`tsig-keys drift` compares every managed key and attachment with PowerDNS; `transfer-keys drift ZONE_ID` compares one zone's attachments and the keys they name. Each result is a flat `items` list of `key` or `attachment` items with `missing_upstream`, `algorithm_mismatch`, `secret_mismatch`, or `unmanaged` status. Secrets never appear in drift output. If any PowerDNS read fails, the API returns `503` and the command exits `1`: drift is then unknown, not in sync. `tsig-keys resync --confirm` and `transfer-keys resync ZONE_ID --confirm` push only the managed differences, one audited request each, and never change unmanaged keys or values. They print the `applied` items. If one push fails they stop, print the applied and failed items on stdout, describe the failure on stderr, and exit `1`.
+
+Mode switches, key deletion, rotation, resync, and transfer-key detach require `--confirm`; without it they exit `2` and send no request. Invalid flags, a `--server` other than `localhost`, an over-long name prefix, invalid algorithms, descriptions, or secrets, and conflicting secret sources also exit `2` without a request. Successful commands exit `0`; API or transport failures exit `1`; cancellation exits `130`, as in the table below. No command retries automatically. DANS serializes its own TSIG changes, and a change or mode switch that waits too long for another fails with `503` (exit `1`). While the mode is on, PowerDNS-compatible TSIG key and `TSIG-ALLOW-AXFR` writes are rejected with `409`; direct writes to PowerDNS still bypass DANS and show up as drift.
 
 ```sh
+dans tsig mode enable --confirm
 dans --output json tsig-keys create --name secondary.example. \
   --description "Transfers to the secondary" --secret-file /run/secrets/tsig
 dans --output json zones transfer-keys attach example. secondary.example.
-dans tsig-keys usage secondary.example.
-dans zones transfer-keys detach example. secondary.example. --confirm
+dans --output json tsig-keys rotate secondary.example. --confirm
+dans tsig-keys drift
+dans zones transfer-keys resync example. --confirm
 dans tsig-keys delete secondary.example. --confirm
-dans tsig-keys describe old-key.example. --remove --confirm
 ```
-
 ## Output and exit status
 
 `--output text` emits a deterministic human-readable representation. `--output json` emits one compact JSON value and is the stable automation format. `audit export` always emits NDJSON: one complete audit object per line without an enclosing array.
