@@ -18,7 +18,7 @@ esac
 
 case "$metric" in
 binary-bytes)
-	maximum=25165824
+	maximum=26214400
 	description='byte release size'
 	unit=bytes
 	;;

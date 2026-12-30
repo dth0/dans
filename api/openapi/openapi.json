@@ -635,76 +635,6 @@
         ],
         "type": "object"
       },
-      "DescribedTSIGKey": {
-        "additionalProperties": false,
-        "properties": {
-          "algorithm": {
-            "$ref": "#/components/schemas/NullableString"
-          },
-          "description": {
-            "$ref": "#/components/schemas/NullableString"
-          },
-          "description_created_at": {
-            "$ref": "#/components/schemas/NullableTimestamp"
-          },
-          "description_created_by": {
-            "$ref": "#/components/schemas/NullableResourceID"
-          },
-          "description_updated_at": {
-            "$ref": "#/components/schemas/NullableTimestamp"
-          },
-          "description_updated_by": {
-            "$ref": "#/components/schemas/NullableResourceID"
-          },
-          "id": {
-            "description": "PowerDNS key ID of the lowercase key name: octets other than letters, digits, and hyphens inside a label are escaped as =XX with uppercase hex, so my_key has ID my=5Fkey.",
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "described",
-              "undescribed",
-              "orphaned"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "algorithm",
-          "status",
-          "description",
-          "description_created_by",
-          "description_created_at",
-          "description_updated_by",
-          "description_updated_at"
-        ],
-        "type": "object"
-      },
-      "DescribedTSIGKeyPage": {
-        "additionalProperties": false,
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/DescribedTSIGKey"
-            },
-            "maxItems": 500,
-            "type": "array"
-          },
-          "next_cursor": {
-            "$ref": "#/components/schemas/NullableString"
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor"
-        ],
-        "type": "object"
-      },
       "Error": {
         "additionalProperties": false,
         "description": "Returned when the server encounters an error, either in client input or internally",
@@ -922,6 +852,75 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "ManagedTSIGKey": {
+        "additionalProperties": false,
+        "properties": {
+          "algorithm": {
+            "type": "string"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/NullableTimestamp"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/NullableResourceID"
+          },
+          "description": {
+            "$ref": "#/components/schemas/NullableString"
+          },
+          "id": {
+            "description": "PowerDNS key ID of the lowercase key name: octets other than letters, digits, and hyphens inside a label are escaped as =XX with uppercase hex, so my_key has ID my=5Fkey.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "managed",
+              "unmanaged"
+            ],
+            "type": "string"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/NullableTimestamp"
+          },
+          "updated_by": {
+            "$ref": "#/components/schemas/NullableResourceID"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "algorithm",
+          "status",
+          "description",
+          "created_by",
+          "created_at",
+          "updated_by",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "ManagedTSIGKeyPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ManagedTSIGKey"
+            },
+            "maxItems": 500,
+            "type": "array"
+          },
+          "next_cursor": {
+            "$ref": "#/components/schemas/NullableString"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
         "type": "object"
       },
       "MapStatisticItem": {
@@ -1615,6 +1614,75 @@
         "title": "StatisticItem",
         "type": "object"
       },
+      "TSIGDriftItem": {
+        "additionalProperties": false,
+        "properties": {
+          "algorithm": {
+            "$ref": "#/components/schemas/NullableString"
+          },
+          "key_id": {
+            "$ref": "#/components/schemas/NullableString"
+          },
+          "key_name": {
+            "$ref": "#/components/schemas/NullableString"
+          },
+          "kind": {
+            "enum": [
+              "key",
+              "attachment"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "missing_upstream",
+              "algorithm_mismatch",
+              "secret_mismatch",
+              "unmanaged"
+            ],
+            "type": "string"
+          },
+          "upstream_algorithm": {
+            "$ref": "#/components/schemas/NullableString"
+          },
+          "value": {
+            "$ref": "#/components/schemas/NullableString"
+          },
+          "zone_id": {
+            "$ref": "#/components/schemas/NullableString"
+          },
+          "zone_name": {
+            "$ref": "#/components/schemas/NullableString"
+          }
+        },
+        "required": [
+          "kind",
+          "status",
+          "key_id",
+          "key_name",
+          "zone_id",
+          "zone_name",
+          "value",
+          "algorithm",
+          "upstream_algorithm"
+        ],
+        "type": "object"
+      },
+      "TSIGDriftReport": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TSIGDriftItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "TSIGKey": {
         "additionalProperties": false,
         "description": "A TSIG key that can be used to authenticate NOTIFY, AXFR, and DNSUPDATE queries.",
@@ -1668,7 +1736,7 @@
             "type": "string"
           },
           "secret": {
-            "description": "Optional Base64 secret. PowerDNS generates one when omitted.",
+            "description": "Optional Base64 secret. DANS generates one (32, 48, or 64 random bytes by algorithm) when omitted.",
             "maxLength": 1024,
             "minLength": 1,
             "type": "string",
@@ -1688,10 +1756,7 @@
             "type": "string"
           },
           "description": {
-            "$ref": "#/components/schemas/NullableString"
-          },
-          "description_recorded": {
-            "type": "boolean"
+            "type": "string"
           },
           "id": {
             "type": "string"
@@ -1709,8 +1774,70 @@
           "name",
           "algorithm",
           "secret",
-          "description",
-          "description_recorded"
+          "description"
+        ],
+        "type": "object"
+      },
+      "TSIGKeyDeleteFailed": {
+        "additionalProperties": false,
+        "description": "A deletion that stopped. detached and failed are present together when it stopped after detaching zones or at an upstream write; a refusal before anything was sent carries only error and errors, as Error does.",
+        "properties": {
+          "detached": {
+            "items": {
+              "$ref": "#/components/schemas/TSIGZoneReference"
+            },
+            "type": "array"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/TSIGZoneReference"
+            },
+            "maxItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "TSIGKeyDeleted": {
+        "additionalProperties": false,
+        "properties": {
+          "detached": {
+            "items": {
+              "$ref": "#/components/schemas/TSIGZoneReference"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "managed",
+              "unmanaged"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "detached"
         ],
         "type": "object"
       },
@@ -1731,24 +1858,17 @@
         ],
         "type": "object"
       },
-      "TSIGKeyInUse": {
+      "TSIGKeyRotate": {
         "additionalProperties": false,
         "properties": {
-          "error": {
-            "type": "string"
-          },
-          "zones": {
-            "items": {
-              "$ref": "#/components/schemas/TSIGZoneReference"
-            },
-            "minItems": 1,
-            "type": "array"
+          "secret": {
+            "description": "Optional Base64 secret. DANS generates one when omitted.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string",
+            "writeOnly": true
           }
         },
-        "required": [
-          "error",
-          "zones"
-        ],
         "type": "object"
       },
       "TSIGKeySecret": {
@@ -1795,6 +1915,140 @@
           "id",
           "name",
           "zones"
+        ],
+        "type": "object"
+      },
+      "TSIGMode": {
+        "additionalProperties": false,
+        "properties": {
+          "changed_at": {
+            "$ref": "#/components/schemas/NullableTimestamp"
+          },
+          "changed_by": {
+            "$ref": "#/components/schemas/NullableResourceID"
+          },
+          "enable_allowed": {
+            "description": "Whether the instance that answered allows turning the mode on, from its feature_mode_allowed setting.",
+            "type": "boolean"
+          },
+          "epoch": {
+            "description": "Increases each time the mode is turned on.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "off",
+              "on"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "epoch",
+          "enable_allowed",
+          "changed_by",
+          "changed_at"
+        ],
+        "type": "object"
+      },
+      "TSIGModeSwitch": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "False when the mode already had the requested value.",
+            "type": "boolean"
+          },
+          "changed_at": {
+            "$ref": "#/components/schemas/NullableTimestamp"
+          },
+          "changed_by": {
+            "$ref": "#/components/schemas/NullableResourceID"
+          },
+          "enable_allowed": {
+            "type": "boolean"
+          },
+          "epoch": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "off",
+              "on"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "epoch",
+          "enable_allowed",
+          "changed_by",
+          "changed_at",
+          "changed"
+        ],
+        "type": "object"
+      },
+      "TSIGResyncFailed": {
+        "additionalProperties": false,
+        "description": "A resync that stopped. applied and failed are present together when it stopped after a push was applied or at a push; a refusal before anything was sent carries only error and errors, as Error does.",
+        "properties": {
+          "applied": {
+            "items": {
+              "$ref": "#/components/schemas/TSIGDriftItem"
+            },
+            "type": "array"
+          },
+          "error": {
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/TSIGDriftItem"
+            },
+            "maxItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "TSIGResyncResult": {
+        "additionalProperties": false,
+        "properties": {
+          "applied": {
+            "items": {
+              "$ref": "#/components/schemas/TSIGDriftItem"
+            },
+            "type": "array"
+          },
+          "error": {
+            "$ref": "#/components/schemas/NullableString"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/TSIGDriftItem"
+            },
+            "maxItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "applied",
+          "failed",
+          "error"
         ],
         "type": "object"
       },
@@ -2266,13 +2520,14 @@
           },
           "status": {
             "enum": [
-              "resolved",
-              "unresolved"
+              "managed",
+              "unmanaged",
+              "missing_upstream"
             ],
             "type": "string"
           },
           "value": {
-            "description": "The TSIG-ALLOW-AXFR value exactly as stored.",
+            "description": "The TSIG-ALLOW-AXFR value exactly as stored, or the managed key's name when it is missing upstream.",
             "type": "string"
           }
         },
@@ -3445,7 +3700,7 @@
     },
     "/dans/servers/{server_id}/tsig-keys": {
       "get": {
-        "description": "Lists current PowerDNS TSIG keys merged with DANS key descriptions in key ID order. Orphaned descriptions are included. No secret is returned.",
+        "description": "Lists managed keys merged with the keys present only in PowerDNS, marked managed or unmanaged, in key ID order. No secret is returned. Returns 409 while managed TSIG mode is off.",
         "operationId": "listTSIGKeyDescriptions",
         "parameters": [
           {
@@ -3470,11 +3725,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DescribedTSIGKeyPage"
+                  "$ref": "#/components/schemas/ManagedTSIGKeyPage"
                 }
               }
             },
-            "description": "A page of TSIG keys and orphaned descriptions."
+            "description": "A page of managed and unmanaged TSIG keys."
           },
           "default": {
             "$ref": "#/components/responses/DansError"
@@ -3488,7 +3743,7 @@
         }
       ],
       "post": {
-        "description": "Creates a PowerDNS TSIG key with one audited upstream request and records its description. The secret is returned only in this response.",
+        "description": "Stores a managed key, generating its secret when none is supplied, and pushes it to PowerDNS with one audited request that is never retried. A definite failure removes the stored key; an unknown outcome keeps it for drift and resync. The secret is returned only in this response.",
         "operationId": "createDescribedTSIGKey",
         "requestBody": {
           "content": {
@@ -3509,7 +3764,101 @@
                 }
               }
             },
-            "description": "The key was created. description_recorded is false when the description could not be stored."
+            "description": "The key was created."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      }
+    },
+    "/dans/servers/{server_id}/tsig-keys/drift": {
+      "get": {
+        "description": "Compares every managed key and attachment with live PowerDNS. Reads each managed key's secret upstream but returns none. Returns 503 rather than a report when any read fails. A key named drift is addressed as drift. on the key routes.",
+        "operationId": "getTSIGKeyDrift",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGDriftReport"
+                }
+              }
+            },
+            "description": "Every difference found; an empty list means no drift."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        }
+      ]
+    },
+    "/dans/servers/{server_id}/tsig-keys/resync": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        }
+      ],
+      "post": {
+        "description": "Pushes every managed key and attachment that differs from PowerDNS, one audited request each, never touching unmanaged keys or values. Stops at the first failure and never retries.",
+        "operationId": "resyncTSIGKeys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGResyncResult"
+                }
+              }
+            },
+            "description": "Every difference was applied; applied is empty when there was nothing to do."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGResyncFailed"
+                }
+              }
+            },
+            "description": "A conflict refused the next push before it was sent. With applied and failed, earlier pushes were applied; without them, nothing was sent."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGResyncFailed"
+                }
+              }
+            },
+            "description": "A push failed; applied lists what was applied before it and failed names it."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGResyncFailed"
+                }
+              }
+            },
+            "description": "A read, a lock, or the next push's audit record failed, so it was not sent. With applied and failed, earlier pushes were applied; without them, nothing was sent."
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGResyncFailed"
+                }
+              }
+            },
+            "description": "A push's outcome is unknown, or DANS could not confirm whether it stored the next push's record, which was then not sent. applied lists what was applied before it and failed names it; without them, nothing had been applied."
           },
           "default": {
             "$ref": "#/components/responses/DansError"
@@ -3520,21 +3869,58 @@
     },
     "/dans/servers/{server_id}/tsig-keys/{tsig_key_id}": {
       "delete": {
-        "description": "Scans every zone's TSIG-ALLOW-AXFR first and refuses while any zone references the key or the scan is incomplete.",
+        "description": "Detaches the key from every zone whose TSIG-ALLOW-AXFR lists it, one audited write per zone, then deletes it upstream and removes its records. Stops at the first failure, keeping the key, and never retries; repeating the request continues. Unmanaged keys are deleted the same way without records.",
         "operationId": "deleteDescribedTSIGKey",
         "responses": {
-          "204": {
-            "description": "The key was deleted upstream and its description removed."
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGKeyDeleted"
+                }
+              }
+            },
+            "description": "The key was deleted after detaching it from the listed zones."
           },
           "409": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TSIGKeyInUse"
+                  "$ref": "#/components/schemas/TSIGKeyDeleteFailed"
                 }
               }
             },
-            "description": "Zones still reference the key; no deletion was sent."
+            "description": "A conflict refused the next step before it was sent; the key was kept. With detached and failed, zones were already detached, as for 502; without them, nothing was sent."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGKeyDeleteFailed"
+                }
+              }
+            },
+            "description": "An upstream write failed; the key was kept. detached lists zones already detached and failed names the zone whose detach failed, empty when the key deletion itself failed."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGKeyDeleteFailed"
+                }
+              }
+            },
+            "description": "A read, a lock, or an audit record failed, so the next step was not sent; the key was kept. With detached and failed, zones were already detached, as for 502; without them, nothing was sent."
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGKeyDeleteFailed"
+                }
+              }
+            },
+            "description": "An upstream write's outcome is unknown, or DANS could not confirm whether it stored the next step's record, which was then not sent. detached and failed are reported as for 502; without them, nothing had been detached."
           },
           "default": {
             "$ref": "#/components/responses/DansError"
@@ -3549,11 +3935,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DescribedTSIGKey"
+                  "$ref": "#/components/schemas/ManagedTSIGKey"
                 }
               }
             },
-            "description": "The key or orphaned description, without secret material."
+            "description": "The managed or unmanaged key, without secret material."
           },
           "default": {
             "$ref": "#/components/responses/DansError"
@@ -3571,19 +3957,6 @@
       ]
     },
     "/dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description": {
-      "delete": {
-        "description": "Removes an orphaned description. A description whose key still exists upstream is refused.",
-        "operationId": "deleteTSIGKeyDescription",
-        "responses": {
-          "204": {
-            "description": "The orphaned description was removed."
-          },
-          "default": {
-            "$ref": "#/components/responses/DansError"
-          }
-        },
-        "x-dans-access-class": "operator-only"
-      },
       "parameters": [
         {
           "$ref": "#/components/parameters/TSIGServerID"
@@ -3593,7 +3966,7 @@
         }
       ],
       "put": {
-        "description": "Sets the description of a current upstream key. No upstream mutation is sent.",
+        "description": "Sets a managed key's description. No upstream request is sent. Unmanaged keys return 404.",
         "operationId": "putTSIGKeyDescription",
         "requestBody": {
           "content": {
@@ -3610,11 +3983,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DescribedTSIGKey"
+                  "$ref": "#/components/schemas/ManagedTSIGKey"
                 }
               }
             },
-            "description": "The described key."
+            "description": "The managed key."
           },
           "default": {
             "$ref": "#/components/responses/DansError"
@@ -3633,7 +4006,7 @@
         }
       ],
       "post": {
-        "description": "Records a sanitized audit event, then reads the secret upstream. Returns 503 and reads nothing when the audit event cannot be retained.",
+        "description": "Records a sanitized audit event, then returns the managed key's stored secret. Returns 503 and no secret when the audit event cannot be retained. Unmanaged keys return 404.",
         "operationId": "revealTSIGKeySecret",
         "responses": {
           "200": {
@@ -3645,6 +4018,45 @@
               }
             },
             "description": "The key and its secret."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      }
+    },
+    "/dans/servers/{server_id}/tsig-keys/{tsig_key_id}/rotate": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        },
+        {
+          "$ref": "#/components/parameters/TSIGKeyID"
+        }
+      ],
+      "post": {
+        "description": "Replaces a managed key's secret with the supplied one or a generated one and pushes it with one audited request that is never retried. A definite failure restores the previous secret; an unknown outcome keeps the new one for drift and resync. The new secret is returned only in this response. Unmanaged keys return 404.",
+        "operationId": "rotateTSIGKey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TSIGKeyRotate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGKeySecret"
+                }
+              }
+            },
+            "description": "The key and its new secret."
           },
           "default": {
             "$ref": "#/components/responses/DansError"
@@ -3822,7 +4234,7 @@
                 }
               }
             },
-            "description": "The zone's live TSIG-ALLOW-AXFR values."
+            "description": "The zone's live TSIG-ALLOW-AXFR values followed by managed attachments missing upstream."
           },
           "default": {
             "$ref": "#/components/responses/DansError"
@@ -3839,9 +4251,109 @@
         }
       ]
     },
+    "/dans/servers/{server_id}/zones/{zone_id}/transfer-keys/drift": {
+      "get": {
+        "description": "Compares the zone's managed attachments, and the managed keys they name, with live PowerDNS. Returns 503 rather than a report when any read fails.",
+        "operationId": "getZoneTransferKeyDrift",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGDriftReport"
+                }
+              }
+            },
+            "description": "Every difference found; an empty list means no drift."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        },
+        {
+          "$ref": "#/components/parameters/TransferZoneID"
+        }
+      ]
+    },
+    "/dans/servers/{server_id}/zones/{zone_id}/transfer-keys/resync": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        },
+        {
+          "$ref": "#/components/parameters/TransferZoneID"
+        }
+      ],
+      "post": {
+        "description": "Pushes the zone's managed keys and attachments that differ from PowerDNS, one audited request each, preserving every unmanaged value. Stops at the first failure and never retries.",
+        "operationId": "resyncZoneTransferKeys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGResyncResult"
+                }
+              }
+            },
+            "description": "Every difference was applied; applied is empty when there was nothing to do."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGResyncFailed"
+                }
+              }
+            },
+            "description": "A conflict refused the next push before it was sent. With applied and failed, earlier pushes were applied; without them, nothing was sent."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGResyncFailed"
+                }
+              }
+            },
+            "description": "A push failed; applied lists what was applied before it and failed names it."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGResyncFailed"
+                }
+              }
+            },
+            "description": "A read, a lock, or the next push's audit record failed, so it was not sent. With applied and failed, earlier pushes were applied; without them, nothing was sent."
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGResyncFailed"
+                }
+              }
+            },
+            "description": "A push's outcome is unknown, or DANS could not confirm whether it stored the next push's record, which was then not sent. applied lists what was applied before it and failed names it; without them, nothing had been applied."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      }
+    },
     "/dans/servers/{server_id}/zones/{zone_id}/transfer-keys/{tsig_key_id}": {
       "delete": {
-        "description": "Re-reads TSIG-ALLOW-AXFR and writes the list without the key in one audited request, preserving every other value. The key need not exist.",
+        "description": "Removes the value from TSIG-ALLOW-AXFR in one audited request, preserving every other value, and removes any recorded attachment. Unmanaged values are removed without records. The key need not exist.",
         "operationId": "detachZoneTransferKey",
         "responses": {
           "200": {
@@ -3852,7 +4364,7 @@
                 }
               }
             },
-            "description": "The resulting live list. No write is sent when the key was not attached."
+            "description": "The resulting list. No write is sent when PowerDNS does not list the value."
           },
           "default": {
             "$ref": "#/components/responses/DansError"
@@ -3872,7 +4384,7 @@
         }
       ],
       "put": {
-        "description": "Re-reads TSIG-ALLOW-AXFR and writes the merged list in one audited request. Not atomic with direct PowerDNS metadata writes and never retried.",
+        "description": "Records the attachment of a managed key and writes the merged TSIG-ALLOW-AXFR in one audited request that preserves every other value. Unmanaged keys return 409. Not atomic with direct PowerDNS metadata writes and never retried.",
         "operationId": "attachZoneTransferKey",
         "responses": {
           "200": {
@@ -3883,7 +4395,7 @@
                 }
               }
             },
-            "description": "The resulting live list. No write is sent when the key is already attached."
+            "description": "The resulting list. No write is sent when PowerDNS already lists the key."
           },
           "default": {
             "$ref": "#/components/responses/DansError"
@@ -3957,6 +4469,72 @@
           "dans-session"
         ],
         "x-dans-access-class": "anonymous"
+      }
+    },
+    "/dans/tsig-mode": {
+      "get": {
+        "description": "Reads the deployment-wide TSIG mode and whether this instance's configuration allows turning it on.",
+        "operationId": "getTSIGMode",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGMode"
+                }
+              }
+            },
+            "description": "The current TSIG mode."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      }
+    },
+    "/dans/tsig-mode/disable": {
+      "post": {
+        "description": "Turns managed TSIG mode off. Always allowed; managed records are kept but ignored and are cleared by the next enable.",
+        "operationId": "disableTSIGMode",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGModeSwitch"
+                }
+              }
+            },
+            "description": "The mode after the switch. changed is false when the mode was already off."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      }
+    },
+    "/dans/tsig-mode/enable": {
+      "post": {
+        "description": "Turns managed TSIG mode on, starting with no managed keys or attachments. Returns 403 unless this instance's feature_mode_allowed setting is true. Waits for managed TSIG changes in progress and returns 503 when the mode lock wait ends.",
+        "operationId": "enableTSIGMode",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TSIGModeSwitch"
+                }
+              }
+            },
+            "description": "The mode after the switch. changed is false when the mode was already on."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
       }
     },
     "/dans/zone-bindings": {

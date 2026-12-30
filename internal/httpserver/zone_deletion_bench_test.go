@@ -85,6 +85,7 @@ func BenchmarkZoneDeletion(b *testing.B) {
 				store := &benchmarkZoneDeletionStore{
 					plan: plan,
 					zoneStoreStub: &zoneStoreStub{
+						get: func(context.Context, database.Actor, string) (database.ZoneBinding, error) { return plan.Binding, nil },
 						retry: func(_ context.Context, _ database.Actor, input database.ZoneDeletionInput) (database.ZoneDeletionPlan, error) {
 							prepared := plan
 							prepared.Intent.Deadline = input.Deadline
@@ -151,6 +152,18 @@ func (store *benchmarkZoneDeletionStore) PrepareZoneDeletionByUpstreamZoneID(_ c
 	plan := store.plan
 	plan.Intent.Deadline = input.Deadline
 	return plan, nil
+}
+
+func (store *benchmarkZoneDeletionStore) WithZoneLifecycleLocks(_ context.Context, _ []database.TSIGLock, fn func(ZoneLifecycleStore) error) error {
+	return fn(store)
+}
+
+func (*benchmarkZoneDeletionStore) CreateDNSIntent(context.Context, database.Actor, database.DNSIntentInput) (database.DNSIntent, error) {
+	return database.DNSIntent{}, database.ErrInvalid
+}
+
+func (*benchmarkZoneDeletionStore) RecordDNSOutcome(context.Context, database.DNSOutcomeInput) (database.DNSOutcome, error) {
+	return database.DNSOutcome{}, database.ErrInvalid
 }
 
 func (*benchmarkZoneDeletionStore) BindCreatedZone(context.Context, database.Actor, database.ZoneBindingInput) (database.ZoneBinding, error) {

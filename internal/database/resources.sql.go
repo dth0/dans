@@ -32,7 +32,9 @@ func (q *Queries) AddGroupMembership(ctx context.Context, arg AddGroupMembership
 }
 
 const authenticateToken = `-- name: AuthenticateToken :one
-SELECT t.id AS token_id, i.id AS identity_id, i.kind, i.handle, i.is_operator
+SELECT t.id AS token_id, i.id AS identity_id, i.kind, i.handle, i.is_operator,
+       COALESCE((SELECT m.mode = 'on' FROM tsig_mode AS m WHERE m.singleton), false)::boolean AS tsig_managed,
+       COALESCE((SELECT m.epoch FROM tsig_mode AS m WHERE m.singleton), 0)::bigint AS tsig_epoch
 FROM api_tokens AS t
 JOIN identities AS i ON i.id = t.identity_id
 WHERE t.id IN (
@@ -51,13 +53,16 @@ type AuthenticateTokenParams struct {
 }
 
 type AuthenticateTokenRow struct {
-	TokenID    string `db:"token_id"`
-	IdentityID string `db:"identity_id"`
-	Kind       string `db:"kind"`
-	Handle     string `db:"handle"`
-	IsOperator bool   `db:"is_operator"`
+	TokenID     string `db:"token_id"`
+	IdentityID  string `db:"identity_id"`
+	Kind        string `db:"kind"`
+	Handle      string `db:"handle"`
+	IsOperator  bool   `db:"is_operator"`
+	TsigManaged bool   `db:"tsig_managed"`
+	TsigEpoch   int64  `db:"tsig_epoch"`
 }
 
+// The TSIG mode is read in the same snapshot as the identity's authority.
 func (q *Queries) AuthenticateToken(ctx context.Context, arg AuthenticateTokenParams) (AuthenticateTokenRow, error) {
 	row := q.db.QueryRow(ctx, authenticateToken, arg.CredentialDigest, arg.IsSession)
 	var i AuthenticateTokenRow
@@ -67,6 +72,8 @@ func (q *Queries) AuthenticateToken(ctx context.Context, arg AuthenticateTokenPa
 		&i.Kind,
 		&i.Handle,
 		&i.IsOperator,
+		&i.TsigManaged,
+		&i.TsigEpoch,
 	)
 	return i, err
 }

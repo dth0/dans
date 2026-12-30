@@ -28,8 +28,9 @@ func newTSIGLockPool(t *testing.T, schema, dsn, lockTimeout string) *pgxpool.Poo
 	return pool
 }
 
+// Advisory locks are database-wide, so tests that wait on the shared mode lock
+// with a short lock_timeout do not run in parallel with each other.
 func TestStoreTSIGLocksSerializeAcrossSessionsAndAreReleased(t *testing.T) {
-	t.Parallel()
 	conn, schema, dsn := newTestSchema(t)
 	if err := Migrate(t.Context(), conn); err != nil {
 		t.Fatal(err)

@@ -1730,16 +1730,52 @@ actions:
               next_cursor: {$ref: "#/components/schemas/NullableString"}
 
   - target: "$"
-    description: Add operator-only TSIG key descriptions and live zone transfer-key attachments.
+    description: Add the managed TSIG mode, operator-only managed TSIG keys, transfer-key attachments, drift reports, and resync.
     update:
       paths:
+        "/dans/tsig-mode":
+          get:
+            operationId: getTSIGMode
+            x-dans-access-class: operator-only
+            description: Reads the deployment-wide TSIG mode and whether this instance's configuration allows turning it on.
+            responses:
+              "200":
+                description: The current TSIG mode.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGMode"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/tsig-mode/enable":
+          post:
+            operationId: enableTSIGMode
+            x-dans-access-class: operator-only
+            description: Turns managed TSIG mode on, starting with no managed keys or attachments. Returns 403 unless this instance's feature_mode_allowed setting is true. Waits for managed TSIG changes in progress and returns 503 when the mode lock wait ends.
+            responses:
+              "200":
+                description: The mode after the switch. changed is false when the mode was already on.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGModeSwitch"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/tsig-mode/disable":
+          post:
+            operationId: disableTSIGMode
+            x-dans-access-class: operator-only
+            description: Turns managed TSIG mode off. Always allowed; managed records are kept but ignored and are cleared by the next enable.
+            responses:
+              "200":
+                description: The mode after the switch. changed is false when the mode was already off.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGModeSwitch"}
+              default: {$ref: "#/components/responses/DansError"}
         "/dans/servers/{server_id}/tsig-keys":
           parameters:
             - $ref: "#/components/parameters/TSIGServerID"
           get:
             operationId: listTSIGKeyDescriptions
             x-dans-access-class: operator-only
-            description: Lists current PowerDNS TSIG keys merged with DANS key descriptions in key ID order. Orphaned descriptions are included. No secret is returned.
+            description: Lists managed keys merged with the keys present only in PowerDNS, marked managed or unmanaged, in key ID order. No secret is returned. Returns 409 while managed TSIG mode is off.
             parameters:
               - $ref: "#/components/parameters/Limit"
               - $ref: "#/components/parameters/Cursor"
@@ -1749,15 +1785,15 @@ actions:
                 schema: {type: string, minLength: 1, maxLength: 255}
             responses:
               "200":
-                description: A page of TSIG keys and orphaned descriptions.
+                description: A page of managed and unmanaged TSIG keys.
                 content:
                   application/json:
-                    schema: {$ref: "#/components/schemas/DescribedTSIGKeyPage"}
+                    schema: {$ref: "#/components/schemas/ManagedTSIGKeyPage"}
               default: {$ref: "#/components/responses/DansError"}
           post:
             operationId: createDescribedTSIGKey
             x-dans-access-class: operator-only
-            description: Creates a PowerDNS TSIG key with one audited upstream request and records its description. The secret is returned only in this response.
+            description: Stores a managed key, generating its secret when none is supplied, and pushes it to PowerDNS with one audited request that is never retried. A definite failure removes the stored key; an unknown outcome keeps it for drift and resync. The secret is returned only in this response.
             requestBody:
               required: true
               content:
@@ -1765,10 +1801,58 @@ actions:
                   schema: {$ref: "#/components/schemas/TSIGKeyCreate"}
             responses:
               "201":
-                description: The key was created. description_recorded is false when the description could not be stored.
+                description: The key was created.
                 content:
                   application/json:
                     schema: {$ref: "#/components/schemas/TSIGKeyCreated"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/servers/{server_id}/tsig-keys/drift":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+          get:
+            operationId: getTSIGKeyDrift
+            x-dans-access-class: operator-only
+            description: Compares every managed key and attachment with live PowerDNS. Reads each managed key's secret upstream but returns none. Returns 503 rather than a report when any read fails. A key named drift is addressed as drift. on the key routes.
+            responses:
+              "200":
+                description: Every difference found; an empty list means no drift.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGDriftReport"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/servers/{server_id}/tsig-keys/resync":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+          post:
+            operationId: resyncTSIGKeys
+            x-dans-access-class: operator-only
+            description: Pushes every managed key and attachment that differs from PowerDNS, one audited request each, never touching unmanaged keys or values. Stops at the first failure and never retries.
+            responses:
+              "200":
+                description: Every difference was applied; applied is empty when there was nothing to do.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGResyncResult"}
+              "409":
+                description: A conflict refused the next push before it was sent. With applied and failed, earlier pushes were applied; without them, nothing was sent.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGResyncFailed"}
+              "502":
+                description: A push failed; applied lists what was applied before it and failed names it.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGResyncFailed"}
+              "503":
+                description: A read, a lock, or the next push's audit record failed, so it was not sent. With applied and failed, earlier pushes were applied; without them, nothing was sent.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGResyncFailed"}
+              "504":
+                description: A push's outcome is unknown, or DANS could not confirm whether it stored the next push's record, which was then not sent. applied lists what was applied before it and failed names it; without them, nothing had been applied.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGResyncFailed"}
               default: {$ref: "#/components/responses/DansError"}
         "/dans/servers/{server_id}/tsig-keys/{tsig_key_id}":
           parameters:
@@ -1779,23 +1863,41 @@ actions:
             x-dans-access-class: operator-only
             responses:
               "200":
-                description: The key or orphaned description, without secret material.
+                description: The managed or unmanaged key, without secret material.
                 content:
                   application/json:
-                    schema: {$ref: "#/components/schemas/DescribedTSIGKey"}
+                    schema: {$ref: "#/components/schemas/ManagedTSIGKey"}
               default: {$ref: "#/components/responses/DansError"}
           delete:
             operationId: deleteDescribedTSIGKey
             x-dans-access-class: operator-only
-            description: Scans every zone's TSIG-ALLOW-AXFR first and refuses while any zone references the key or the scan is incomplete.
+            description: Detaches the key from every zone whose TSIG-ALLOW-AXFR lists it, one audited write per zone, then deletes it upstream and removes its records. Stops at the first failure, keeping the key, and never retries; repeating the request continues. Unmanaged keys are deleted the same way without records.
             responses:
-              "204":
-                description: The key was deleted upstream and its description removed.
-              "409":
-                description: Zones still reference the key; no deletion was sent.
+              "200":
+                description: The key was deleted after detaching it from the listed zones.
                 content:
                   application/json:
-                    schema: {$ref: "#/components/schemas/TSIGKeyInUse"}
+                    schema: {$ref: "#/components/schemas/TSIGKeyDeleted"}
+              "502":
+                description: An upstream write failed; the key was kept. detached lists zones already detached and failed names the zone whose detach failed, empty when the key deletion itself failed.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGKeyDeleteFailed"}
+              "409":
+                description: A conflict refused the next step before it was sent; the key was kept. With detached and failed, zones were already detached, as for 502; without them, nothing was sent.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGKeyDeleteFailed"}
+              "503":
+                description: A read, a lock, or an audit record failed, so the next step was not sent; the key was kept. With detached and failed, zones were already detached, as for 502; without them, nothing was sent.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGKeyDeleteFailed"}
+              "504":
+                description: An upstream write's outcome is unknown, or DANS could not confirm whether it stored the next step's record, which was then not sent. detached and failed are reported as for 502; without them, nothing had been detached.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGKeyDeleteFailed"}
               default: {$ref: "#/components/responses/DansError"}
         "/dans/servers/{server_id}/tsig-keys/{tsig_key_id}/description":
           parameters:
@@ -1804,7 +1906,7 @@ actions:
           put:
             operationId: putTSIGKeyDescription
             x-dans-access-class: operator-only
-            description: Sets the description of a current upstream key. No upstream mutation is sent.
+            description: Sets a managed key's description. No upstream request is sent. Unmanaged keys return 404.
             requestBody:
               required: true
               content:
@@ -1812,18 +1914,30 @@ actions:
                   schema: {$ref: "#/components/schemas/TSIGKeyDescriptionUpdate"}
             responses:
               "200":
-                description: The described key.
+                description: The managed key.
                 content:
                   application/json:
-                    schema: {$ref: "#/components/schemas/DescribedTSIGKey"}
+                    schema: {$ref: "#/components/schemas/ManagedTSIGKey"}
               default: {$ref: "#/components/responses/DansError"}
-          delete:
-            operationId: deleteTSIGKeyDescription
+        "/dans/servers/{server_id}/tsig-keys/{tsig_key_id}/rotate":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+            - $ref: "#/components/parameters/TSIGKeyID"
+          post:
+            operationId: rotateTSIGKey
             x-dans-access-class: operator-only
-            description: Removes an orphaned description. A description whose key still exists upstream is refused.
+            description: Replaces a managed key's secret with the supplied one or a generated one and pushes it with one audited request that is never retried. A definite failure restores the previous secret; an unknown outcome keeps the new one for drift and resync. The new secret is returned only in this response. Unmanaged keys return 404.
+            requestBody:
+              required: false
+              content:
+                application/json:
+                  schema: {$ref: "#/components/schemas/TSIGKeyRotate"}
             responses:
-              "204":
-                description: The orphaned description was removed.
+              "200":
+                description: The key and its new secret.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGKeySecret"}
               default: {$ref: "#/components/responses/DansError"}
         "/dans/servers/{server_id}/tsig-keys/{tsig_key_id}/reveal":
           parameters:
@@ -1832,7 +1946,7 @@ actions:
           post:
             operationId: revealTSIGKeySecret
             x-dans-access-class: operator-only
-            description: Records a sanitized audit event, then reads the secret upstream. Returns 503 and reads nothing when the audit event cannot be retained.
+            description: Records a sanitized audit event, then returns the managed key's stored secret. Returns 503 and no secret when the audit event cannot be retained. Unmanaged keys return 404.
             responses:
               "200":
                 description: The key and its secret.
@@ -1864,10 +1978,60 @@ actions:
             x-dans-access-class: operator-only
             responses:
               "200":
-                description: The zone's live TSIG-ALLOW-AXFR values.
+                description: The zone's live TSIG-ALLOW-AXFR values followed by managed attachments missing upstream.
                 content:
                   application/json:
                     schema: {$ref: "#/components/schemas/ZoneTransferKeyList"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/servers/{server_id}/zones/{zone_id}/transfer-keys/drift":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+            - $ref: "#/components/parameters/TransferZoneID"
+          get:
+            operationId: getZoneTransferKeyDrift
+            x-dans-access-class: operator-only
+            description: Compares the zone's managed attachments, and the managed keys they name, with live PowerDNS. Returns 503 rather than a report when any read fails.
+            responses:
+              "200":
+                description: Every difference found; an empty list means no drift.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGDriftReport"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/servers/{server_id}/zones/{zone_id}/transfer-keys/resync":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+            - $ref: "#/components/parameters/TransferZoneID"
+          post:
+            operationId: resyncZoneTransferKeys
+            x-dans-access-class: operator-only
+            description: Pushes the zone's managed keys and attachments that differ from PowerDNS, one audited request each, preserving every unmanaged value. Stops at the first failure and never retries.
+            responses:
+              "200":
+                description: Every difference was applied; applied is empty when there was nothing to do.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGResyncResult"}
+              "409":
+                description: A conflict refused the next push before it was sent. With applied and failed, earlier pushes were applied; without them, nothing was sent.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGResyncFailed"}
+              "502":
+                description: A push failed; applied lists what was applied before it and failed names it.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGResyncFailed"}
+              "503":
+                description: A read, a lock, or the next push's audit record failed, so it was not sent. With applied and failed, earlier pushes were applied; without them, nothing was sent.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGResyncFailed"}
+              "504":
+                description: A push's outcome is unknown, or DANS could not confirm whether it stored the next push's record, which was then not sent. applied lists what was applied before it and failed names it; without them, nothing had been applied.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/TSIGResyncFailed"}
               default: {$ref: "#/components/responses/DansError"}
         "/dans/servers/{server_id}/zones/{zone_id}/transfer-keys/{tsig_key_id}":
           parameters:
@@ -1877,10 +2041,10 @@ actions:
           put:
             operationId: attachZoneTransferKey
             x-dans-access-class: operator-only
-            description: Re-reads TSIG-ALLOW-AXFR and writes the merged list in one audited request. Not atomic with direct PowerDNS metadata writes and never retried.
+            description: Records the attachment of a managed key and writes the merged TSIG-ALLOW-AXFR in one audited request that preserves every other value. Unmanaged keys return 409. Not atomic with direct PowerDNS metadata writes and never retried.
             responses:
               "200":
-                description: The resulting live list. No write is sent when the key is already attached.
+                description: The resulting list. No write is sent when PowerDNS already lists the key.
                 content:
                   application/json:
                     schema: {$ref: "#/components/schemas/ZoneTransferKeyList"}
@@ -1888,10 +2052,10 @@ actions:
           delete:
             operationId: detachZoneTransferKey
             x-dans-access-class: operator-only
-            description: Re-reads TSIG-ALLOW-AXFR and writes the list without the key in one audited request, preserving every other value. The key need not exist.
+            description: Removes the value from TSIG-ALLOW-AXFR in one audited request, preserving every other value, and removes any recorded attachment. Unmanaged values are removed without records. The key need not exist.
             responses:
               "200":
-                description: The resulting live list. No write is sent when the key was not attached.
+                description: The resulting list. No write is sent when PowerDNS does not list the value.
                 content:
                   application/json:
                     schema: {$ref: "#/components/schemas/ZoneTransferKeyList"}
@@ -1915,6 +2079,27 @@ actions:
             required: true
             schema: {type: string, minLength: 1, maxLength: 1024}
         schemas:
+          TSIGMode:
+            type: object
+            additionalProperties: false
+            required: [mode, epoch, enable_allowed, changed_by, changed_at]
+            properties:
+              mode: {type: string, enum: ["off", "on"]}
+              epoch: {type: integer, format: int64, minimum: 0, description: Increases each time the mode is turned on.}
+              enable_allowed: {type: boolean, description: "Whether the instance that answered allows turning the mode on, from its feature_mode_allowed setting."}
+              changed_by: {$ref: "#/components/schemas/NullableResourceID"}
+              changed_at: {$ref: "#/components/schemas/NullableTimestamp"}
+          TSIGModeSwitch:
+            type: object
+            additionalProperties: false
+            required: [mode, epoch, enable_allowed, changed_by, changed_at, changed]
+            properties:
+              mode: {type: string, enum: ["off", "on"]}
+              epoch: {type: integer, format: int64, minimum: 0}
+              enable_allowed: {type: boolean}
+              changed_by: {$ref: "#/components/schemas/NullableResourceID"}
+              changed_at: {$ref: "#/components/schemas/NullableTimestamp"}
+              changed: {type: boolean, description: False when the mode already had the requested value.}
           TSIGKeyAlgorithm:
             type: string
             enum: [hmac-sha256, hmac-sha384, hmac-sha512]
@@ -1922,23 +2107,23 @@ actions:
             type: string
             minLength: 1
             maxLength: 1024
-          DescribedTSIGKey:
+          ManagedTSIGKey:
             type: object
             additionalProperties: false
-            required: [id, name, algorithm, status, description, description_created_by, description_created_at, description_updated_by, description_updated_at]
+            required: [id, name, algorithm, status, description, created_by, created_at, updated_by, updated_at]
             properties:
               id: {type: string, description: "PowerDNS key ID of the lowercase key name: octets other than letters, digits, and hyphens inside a label are escaped as =XX with uppercase hex, so my_key has ID my=5Fkey."}
               name: {type: string}
-              algorithm:
+              algorithm: {type: string}
+              status: {type: string, enum: [managed, unmanaged]}
+              description:
                 $ref: "#/components/schemas/NullableString"
-                description: Null for an orphaned description.
-              status: {type: string, enum: [described, undescribed, orphaned]}
-              description: {$ref: "#/components/schemas/NullableString"}
-              description_created_by: {$ref: "#/components/schemas/NullableResourceID"}
-              description_created_at: {$ref: "#/components/schemas/NullableTimestamp"}
-              description_updated_by: {$ref: "#/components/schemas/NullableResourceID"}
-              description_updated_at: {$ref: "#/components/schemas/NullableTimestamp"}
-          DescribedTSIGKeyPage:
+                description: Null for an unmanaged key.
+              created_by: {$ref: "#/components/schemas/NullableResourceID"}
+              created_at: {$ref: "#/components/schemas/NullableTimestamp"}
+              updated_by: {$ref: "#/components/schemas/NullableResourceID"}
+              updated_at: {$ref: "#/components/schemas/NullableTimestamp"}
+          ManagedTSIGKeyPage:
             type: object
             additionalProperties: false
             required: [items, next_cursor]
@@ -1946,7 +2131,7 @@ actions:
               items:
                 type: array
                 maxItems: 500
-                items: {$ref: "#/components/schemas/DescribedTSIGKey"}
+                items: {$ref: "#/components/schemas/ManagedTSIGKey"}
               next_cursor: {$ref: "#/components/schemas/NullableString"}
           TSIGKeyCreate:
             type: object
@@ -1963,24 +2148,33 @@ actions:
                 minLength: 1
                 maxLength: 1024
                 writeOnly: true
-                description: Optional Base64 secret. PowerDNS generates one when omitted.
+                description: Optional Base64 secret. DANS generates one (32, 48, or 64 random bytes by algorithm) when omitted.
           TSIGKeyCreated:
             type: object
             additionalProperties: false
-            required: [id, name, algorithm, secret, description, description_recorded]
+            required: [id, name, algorithm, secret, description]
             properties:
               id: {type: string}
               name: {type: string}
               algorithm: {type: string}
               secret: {type: string, description: Returned only in this response.}
-              description: {$ref: "#/components/schemas/NullableString"}
-              description_recorded: {type: boolean}
+              description: {type: string}
           TSIGKeyDescriptionUpdate:
             type: object
             additionalProperties: false
             required: [description]
             properties:
               description: {$ref: "#/components/schemas/TSIGKeyDescriptionText"}
+          TSIGKeyRotate:
+            type: object
+            additionalProperties: false
+            properties:
+              secret:
+                type: string
+                minLength: 1
+                maxLength: 1024
+                writeOnly: true
+                description: Optional Base64 secret. DANS generates one when omitted.
           TSIGKeySecret:
             type: object
             additionalProperties: false
@@ -2007,23 +2201,41 @@ actions:
               zones:
                 type: array
                 items: {$ref: "#/components/schemas/TSIGZoneReference"}
-          TSIGKeyInUse:
+          TSIGKeyDeleted:
             type: object
             additionalProperties: false
-            required: [error, zones]
+            required: [id, name, status, detached]
+            properties:
+              id: {type: string}
+              name: {type: string}
+              status: {type: string, enum: [managed, unmanaged]}
+              detached:
+                type: array
+                items: {$ref: "#/components/schemas/TSIGZoneReference"}
+          TSIGKeyDeleteFailed:
+            type: object
+            additionalProperties: false
+            description: A deletion that stopped. detached and failed are present together when it stopped after detaching zones or at an upstream write; a refusal before anything was sent carries only error and errors, as Error does.
+            required: [error]
             properties:
               error: {type: string}
-              zones:
+              errors:
                 type: array
-                minItems: 1
+                items: {type: string}
+              detached:
+                type: array
+                items: {$ref: "#/components/schemas/TSIGZoneReference"}
+              failed:
+                type: array
+                maxItems: 1
                 items: {$ref: "#/components/schemas/TSIGZoneReference"}
           ZoneTransferKey:
             type: object
             additionalProperties: false
             required: [value, status, key_id, detach_id, name, algorithm, description]
             properties:
-              value: {type: string, description: The TSIG-ALLOW-AXFR value exactly as stored.}
-              status: {type: string, enum: [resolved, unresolved]}
+              value: {type: string, description: "The TSIG-ALLOW-AXFR value exactly as stored, or the managed key's name when it is missing upstream."}
+              status: {type: string, enum: [managed, unmanaged, missing_upstream]}
               key_id: {$ref: "#/components/schemas/NullableString"}
               detach_id: {$ref: "#/components/schemas/NullableString"}
               name: {$ref: "#/components/schemas/NullableString"}
@@ -2038,3 +2250,61 @@ actions:
               items:
                 type: array
                 items: {$ref: "#/components/schemas/ZoneTransferKey"}
+          TSIGDriftItem:
+            type: object
+            additionalProperties: false
+            required: [kind, status, key_id, key_name, zone_id, zone_name, value, algorithm, upstream_algorithm]
+            properties:
+              kind: {type: string, enum: [key, attachment]}
+              status: {type: string, enum: [missing_upstream, algorithm_mismatch, secret_mismatch, unmanaged]}
+              key_id: {$ref: "#/components/schemas/NullableString"}
+              key_name: {$ref: "#/components/schemas/NullableString"}
+              zone_id: {$ref: "#/components/schemas/NullableString"}
+              zone_name: {$ref: "#/components/schemas/NullableString"}
+              value:
+                $ref: "#/components/schemas/NullableString"
+                description: The TSIG-ALLOW-AXFR value of an attachment item.
+              algorithm:
+                $ref: "#/components/schemas/NullableString"
+                description: The stored algorithm of a managed key, or the live algorithm of an unmanaged key.
+              upstream_algorithm:
+                $ref: "#/components/schemas/NullableString"
+                description: The live algorithm of an algorithm mismatch.
+          TSIGDriftReport:
+            type: object
+            additionalProperties: false
+            required: [items]
+            properties:
+              items:
+                type: array
+                items: {$ref: "#/components/schemas/TSIGDriftItem"}
+          TSIGResyncFailed:
+            type: object
+            additionalProperties: false
+            description: A resync that stopped. applied and failed are present together when it stopped after a push was applied or at a push; a refusal before anything was sent carries only error and errors, as Error does.
+            required: [error]
+            properties:
+              error: {type: string}
+              errors:
+                type: array
+                items: {type: string}
+              applied:
+                type: array
+                items: {$ref: "#/components/schemas/TSIGDriftItem"}
+              failed:
+                type: array
+                maxItems: 1
+                items: {$ref: "#/components/schemas/TSIGDriftItem"}
+          TSIGResyncResult:
+            type: object
+            additionalProperties: false
+            required: [applied, failed, error]
+            properties:
+              applied:
+                type: array
+                items: {$ref: "#/components/schemas/TSIGDriftItem"}
+              failed:
+                type: array
+                maxItems: 1
+                items: {$ref: "#/components/schemas/TSIGDriftItem"}
+              error: {$ref: "#/components/schemas/NullableString"}

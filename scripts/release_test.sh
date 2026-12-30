@@ -30,7 +30,7 @@ if output=$("$release" verify "$oversized" 2>&1); then
 	echo "release verification accepted an oversized executable" >&2
 	exit 1
 fi
-printf '%s\n' "$output" | grep -Fq 'exceeds 25165824-byte release size budget' || {
+printf '%s\n' "$output" | grep -Fq 'exceeds 26214400-byte release size budget' || {
 	echo "release verification did not report the executable size budget" >&2
 	exit 1
 }

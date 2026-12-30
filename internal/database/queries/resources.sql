@@ -4,7 +4,10 @@ FROM installation_metadata
 WHERE singleton = true;
 
 -- name: AuthenticateToken :one
-SELECT t.id AS token_id, i.id AS identity_id, i.kind, i.handle, i.is_operator
+-- The TSIG mode is read in the same snapshot as the identity's authority.
+SELECT t.id AS token_id, i.id AS identity_id, i.kind, i.handle, i.is_operator,
+       COALESCE((SELECT m.mode = 'on' FROM tsig_mode AS m WHERE m.singleton), false)::boolean AS tsig_managed,
+       COALESCE((SELECT m.epoch FROM tsig_mode AS m WHERE m.singleton), 0)::bigint AS tsig_epoch
 FROM api_tokens AS t
 JOIN identities AS i ON i.id = t.identity_id
 WHERE t.id IN (

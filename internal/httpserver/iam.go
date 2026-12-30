@@ -622,7 +622,11 @@ func nullableString(value *string) nullable.Nullable[api.NullableString] {
 	if value == nil {
 		return nullable.NewNullNullable[api.NullableString]()
 	}
-	return nullable.NewNullableWithValue(api.NullableString(*value))
+	return nullableText(*value)
+}
+
+func nullableText(value string) nullable.Nullable[api.NullableString] {
+	return nullable.NewNullableWithValue(api.NullableString(value))
 }
 
 func nullableTimestamp(valid bool, value time.Time) nullable.Nullable[api.NullableTimestamp] {
@@ -668,8 +672,14 @@ func managementError(err error) (api.Error, int) {
 		kind = httpapi.KindConflict
 	case errors.Is(err, database.ErrInvalid):
 		kind = httpapi.KindInvalidRequest
+	case errors.Is(err, database.ErrCommitUncertain):
+		return managementErrorBody(httpapi.NewDetailedError(httpapi.KindGatewayTimeout, err,
+			"DANS could not confirm whether it stored this change; nothing was sent to PowerDNS. Check the current state and TSIG drift before another change"))
 	}
-	classified := httpapi.NewError(kind, err)
+	return managementErrorBody(httpapi.NewError(kind, err))
+}
+
+func managementErrorBody(classified error) (api.Error, int) {
 	body := httpapi.ErrorBody(classified)
 	response := api.Error{Error: body.Error}
 	if len(body.Errors) != 0 {

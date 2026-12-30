@@ -47,6 +47,10 @@ type Actor struct {
 	Handle     string
 	Operator   bool
 	RequestID  string
+	// TSIGManaged and TSIGEpoch are the TSIG mode read in the request's
+	// authorization snapshot.
+	TSIGManaged bool
+	TSIGEpoch   int64
 }
 
 // Authenticate resolves current API-token or browser-session state in one statement.
@@ -69,6 +73,9 @@ func (s *Store) Authenticate(ctx context.Context, token string) (Actor, error) {
 		Kind:       row.Kind,
 		Handle:     row.Handle,
 		Operator:   row.IsOperator,
+
+		TSIGManaged: row.TsigManaged,
+		TSIGEpoch:   row.TsigEpoch,
 	}, nil
 }
 

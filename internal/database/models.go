@@ -154,16 +154,35 @@ type OperatorGuard struct {
 	Singleton bool `db:"singleton"`
 }
 
-type TsigKeyDescription struct {
-	ID                  string             `db:"id"`
+type TsigManagedAttachment struct {
+	Epoch               int64              `db:"epoch"`
 	Upstream            string             `db:"upstream"`
-	PowerDNSKeyID       string             `db:"powerdns_key_id"`
+	ZoneName            string             `db:"zone_name"`
+	KeyID               string             `db:"key_id"`
+	CreatedByIdentityID string             `db:"created_by_identity_id"`
+	CreatedAt           pgtype.Timestamptz `db:"created_at"`
+}
+
+type TsigManagedKey struct {
+	ID                  string             `db:"id"`
+	Epoch               int64              `db:"epoch"`
+	Upstream            string             `db:"upstream"`
 	Name                string             `db:"name"`
+	Algorithm           string             `db:"algorithm"`
+	Secret              string             `db:"secret"`
 	Description         string             `db:"description"`
 	CreatedByIdentityID string             `db:"created_by_identity_id"`
 	CreatedAt           pgtype.Timestamptz `db:"created_at"`
 	UpdatedByIdentityID string             `db:"updated_by_identity_id"`
 	UpdatedAt           pgtype.Timestamptz `db:"updated_at"`
+}
+
+type TsigMode struct {
+	Singleton           bool               `db:"singleton"`
+	Mode                string             `db:"mode"`
+	Epoch               int64              `db:"epoch"`
+	ChangedByIdentityID *string            `db:"changed_by_identity_id"`
+	ChangedAt           pgtype.Timestamptz `db:"changed_at"`
 }
 
 type ZoneBinding struct {

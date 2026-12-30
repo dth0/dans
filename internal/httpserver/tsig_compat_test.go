@@ -66,10 +66,11 @@ func TestPowerDNSTSIGAndMetadataRoutesKeepClassificationAndValidation(t *testing
 	}
 }
 
-func TestPowerDNSTSIGAndMetadataRoutesFeedDANSViews(t *testing.T) {
+func TestPowerDNSTSIGRoutesForwardWhileManagedModeIsOff(t *testing.T) {
 	t.Parallel()
 
 	h := newTSIGHarness(t, time.Second)
+	h.store.set(func(store *tsigStoreStub) { store.mode.On = false })
 	h.pdns.addZone("a.example.")
 	client, err := upstream.New(upstream.TransportConfig{URL: h.pdns.server.URL, Timeout: time.Second}, httpapi.NewSecret("upstream-key"))
 	if err != nil {
@@ -78,10 +79,10 @@ func TestPowerDNSTSIGAndMetadataRoutesFeedDANSViews(t *testing.T) {
 	mutations := &recordingMutationStore{}
 	proxy := &PowerDNSProxy{Upstream: client, Mutations: mutations, UpstreamID: "primary", MutationTimeout: time.Second}
 
-	const createBody = `{"name":"legacy","algorithm":"hmac-md5","key":"bGVnYWN5LXNlY3JldA=="}`
+	const createBody = `{"name":"legacy","algorithm":"hmac-md5","key":"bGVnYWN5"}`
 	created := httptest.NewRecorder()
 	proxy.CreateTSIGKey(created, operatorRequest(http.MethodPost, "/api/v1/servers/localhost/tsigkeys", []byte(createBody)), api.ServerId("localhost"))
-	wantCreated := fakeJSONBody(t, map[string]string{"id": "legacy.", "name": "legacy", "algorithm": "hmac-md5", "key": "bGVnYWN5LXNlY3JldA==", "type": "TSIGKey"})
+	wantCreated := fakeJSONBody(t, map[string]string{"id": "legacy.", "name": "legacy", "algorithm": "hmac-md5", "key": "bGVnYWN5", "type": "TSIGKey"})
 	if created.Code != http.StatusCreated || created.Body.String() != wantCreated {
 		t.Fatalf("create = %d %q, want the raw upstream response %q", created.Code, created.Body.String(), wantCreated)
 	}
@@ -98,12 +99,19 @@ func TestPowerDNSTSIGAndMetadataRoutesFeedDANSViews(t *testing.T) {
 		t.Errorf("forwarded bodies = %q, want the exact request bodies", bodies)
 	}
 
+	deleted := httptest.NewRecorder()
+	proxy.DeleteTSIGKey(deleted, operatorRequest(http.MethodDelete, "/api/v1/servers/localhost/tsigkeys/legacy.", nil), api.ServerId("localhost"), "legacy.")
+	if deleted.Code != http.StatusNoContent || deleted.Body.Len() != 0 {
+		t.Fatalf("compatibility delete = %d %q", deleted.Code, deleted.Body.String())
+	}
+
 	intents, outcomes := mutations.snapshot()
-	if len(intents) != 2 || len(outcomes) != 2 {
+	if len(intents) != 3 || len(outcomes) != 3 {
 		t.Fatalf("audit writes = %d intents, %d outcomes", len(intents), len(outcomes))
 	}
 	if intents[0].Action != "powerdns.tsig_key.create" || intents[0].TargetKind != "powerdns_resource" ||
-		intents[1].Action != "powerdns.metadata.update" || intents[1].TargetKind != "powerdns_zone" || intents[1].TargetID != "primary:a.example." {
+		intents[1].Action != "powerdns.metadata.update" || intents[1].TargetKind != "powerdns_zone" || intents[1].TargetID != "primary:a.example." ||
+		intents[2].Action != "powerdns.tsig_key.delete" {
 		t.Errorf("intent classification = %+v", intents)
 	}
 	for _, outcome := range outcomes {
@@ -112,35 +120,14 @@ func TestPowerDNSTSIGAndMetadataRoutesFeedDANSViews(t *testing.T) {
 		}
 	}
 
-	page := decodeTSIGResponse[api.DescribedTSIGKeyPage](t, h.do(http.MethodGet, "/tsig-keys", ""), http.StatusOK)
-	if len(page.Items) != 1 || page.Items[0].Id != "legacy." || page.Items[0].Status != "undescribed" ||
-		nullableValue[api.NullableString](t, page.Items[0].Algorithm) != "hmac-md5" {
-		t.Fatalf("DANS key list = %+v, want the compatibility-created key as undescribed", page.Items)
-	}
-	list := decodeTSIGResponse[api.ZoneTransferKeyList](t, h.do(http.MethodGet, "/zones/a.example./transfer-keys", ""), http.StatusOK)
-	if len(list.Items) != 2 || list.Items[0].Status != "resolved" || nullableValue[api.NullableString](t, list.Items[0].KeyId) != "legacy." ||
-		list.Items[1].Value != "Ghost." || list.Items[1].Status != "unresolved" {
-		t.Fatalf("DANS transfer keys = %+v", list.Items)
-	}
-	usage := decodeTSIGResponse[api.TSIGKeyUsage](t, h.do(http.MethodGet, "/tsig-keys/legacy./usage", ""), http.StatusOK)
-	if len(usage.Zones) != 1 || usage.Zones[0].Id != "a.example." {
-		t.Fatalf("DANS usage = %+v", usage)
-	}
-
-	deleted := httptest.NewRecorder()
-	proxy.DeleteTSIGKey(deleted, operatorRequest(http.MethodDelete, "/api/v1/servers/localhost/tsigkeys/legacy.", nil), api.ServerId("localhost"), "legacy.")
-	if deleted.Code != http.StatusNoContent || deleted.Body.Len() != 0 {
-		t.Fatalf("compatibility delete = %d %q", deleted.Code, deleted.Body.String())
-	}
-	if intents, _ := mutations.snapshot(); len(intents) != 3 || intents[2].Action != "powerdns.tsig_key.delete" {
-		t.Errorf("delete intent = %+v", intents)
-	}
-	list = decodeTSIGResponse[api.ZoneTransferKeyList](t, h.do(http.MethodGet, "/zones/a.example./transfer-keys", ""), http.StatusOK)
-	if len(list.Items) != 2 || list.Items[0].Value != "LEGACY" || list.Items[0].Status != "unresolved" {
-		t.Fatalf("transfer keys after unguarded delete = %+v, want the stale value reported unresolved", list.Items)
+	// The DANS TSIG routes stay unavailable while the mode is off.
+	for _, path := range []string{"/tsig-keys", "/zones/a.example./transfer-keys"} {
+		response := h.do(http.MethodGet, path, "")
+		if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "managed TSIG mode is disabled") {
+			t.Errorf("GET %s = %d %s, want 409 mode disabled", path, response.Code, response.Body.String())
+		}
 	}
 }
-
 func fakeJSONBody(t *testing.T, value any) string {
 	t.Helper()
 	var buffer bytes.Buffer

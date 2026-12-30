@@ -50,7 +50,7 @@ sha256sum dans-2026-08-14.dump >dans-2026-08-14.dump.sha256
 
 The rate-limit Redis holds only disposable bucket state. Do not back it up or restore it; an empty Redis simply starts every identity with full buckets.
 
-Store the database dump, its checksum, the matching PowerDNS backup and verification record, DANS version, and expected schema status together under restricted access. Both backups are security-sensitive: DANS contains token digests and authorization/audit history, while PowerDNS may contain DNSSEC or TSIG secrets. Regularly restore both to isolated stores, run `dans db status` with the matching binary, and verify database row counts and constraints plus the deployment's required zones, records, metadata, and keys before calling the pair verified. Keep raw backups and restore diagnostics out of CI-visible output and artifacts.
+Store the database dump, its checksum, the matching PowerDNS backup and verification record, DANS version, and expected schema status together under restricted access. Both backups are security-sensitive: DANS contains token digests and authorization/audit history, while PowerDNS may contain DNSSEC or TSIG secrets. While managed TSIG mode is on, DANS stores TSIG secrets in plaintext, so DANS backups and every restore copy hold live zone-transfer secrets; protect them like the PowerDNS key material. A restore brings back the managed keys and attachments of the backup, so read `dans tsig-keys drift` after restore finalization and resync only what should match. Regularly restore both to isolated stores, run `dans db status` with the matching binary, and verify database row counts and constraints plus the deployment's required zones, records, metadata, and keys before calling the pair verified. Keep raw backups and restore diagnostics out of CI-visible output and artifacts.
 
 ## Restore finalization
 
@@ -106,6 +106,8 @@ DANS v1 does not support mixed-version rolling upgrades. Follow [coordinated-upg
 
 Before a migration, rollback may restart the previous version. After a migration, an in-place binary downgrade is unsupported: restore the matching verified DANS/PowerDNS backup pair, pass authoritative preflight, run restore finalization, and start only the matching older binary. Authoritative DNS continues serving while the DANS management plane is unavailable; if restoring PowerDNS is required, plan its backend-specific availability impact separately.
 
+The migration that introduces managed TSIG mode drops the TSIG key descriptions recorded by earlier releases; the keys and their `TSIG-ALLOW-AXFR` values in PowerDNS are untouched, and the mode starts `off`. Only the paired rollback restore above brings the descriptions back. Export them first (for example with `dans --output json tsig-keys list` on the old release) if you need to keep them.
+
 ## Rate-limit Redis outage
 
 When rate limiting is enabled and Redis is unreachable, returns errors, or answers slower than `rate_limit_redis_timeout`, DANS fails open: it admits requests unmetered, including DNS mutations, and keeps reporting ready. Authorization, audit, and PowerDNS behavior are unchanged; only throttling stops.
@@ -156,23 +158,68 @@ A rebind creates a new generation with no inherited delegations. Never reactivat
 
 ## TSIG keys and direct PowerDNS writes
 
-The DANS TSIG routes and the `dans tsig-keys` and `dans zones transfer-keys` commands guard key deletion with a live reference scan. Direct PowerDNS writes bypass that guard: a key deleted through the PowerDNS-compatible `/tsigkeys` route, or through the PowerDNS API itself, is deleted even while zones list it in `TSIG-ALLOW-AXFR`. PowerDNS keeps those values, so recreating a key with the same name silently restores transfer access for every zone that still lists it.
+Whether DANS manages TSIG keys is a deployment-wide **TSIG mode**, stored in the database and `off` by default. See [the API reference](../api.md#tsig-keys-and-transfer-keys) for what each mode does and [ADR-0015](../adr/0015-store-tsig-secrets-in-managed-mode.md) for why secrets are stored.
 
-Direct metadata writes can also race DANS attach and detach. DANS serializes its own key, description, attach, detach, and delete operations across every API instance, so they never overwrite each other, but direct writes take no lock. Each DANS change re-reads the list and writes it back in one request, and PowerDNS has no conditional write, so a concurrent `PUT` through the metadata route can overwrite the change or be overwritten by it. DANS never retries either write. A DANS change that waits longer than `database_lock_timeout` for another one returns `503`; read the live list before repeating it.
+### While the mode is off
 
-1. Prefer the DANS routes for TSIG keys and transfer keys. Treat direct writes as an exception and record why one was needed.
-2. Before recreating a key name that was deleted outside DANS, check which zones still reference it:
+The `dans tsig-keys` and `dans zones transfer-keys` commands fail with `managed TSIG mode is disabled`. Manage keys through the PowerDNS-compatible `/api/v1/servers/localhost/tsigkeys` and zone metadata routes, which keep their PowerDNS behavior and audit actions. DANS stores no new secret and runs no reference scan. If the mode was on before, the database and every backup still hold the plaintext secrets of the keys managed then, until the next enable deletes them, so keep handling backups as secret material. Because there is no reference scan, a key deleted through those routes is deleted even while zones list it in `TSIG-ALLOW-AXFR`. PowerDNS keeps those values, and recreating a key with the same name silently restores transfer access for every zone that still lists it. Before recreating a deleted key name, read each relevant zone's `TSIG-ALLOW-AXFR` metadata through the compatibility route and remove the values that should not regain access.
 
-   ```sh
-   dans --output json tsig-keys usage KEY_ID
-   ```
+### Enabling the mode
 
-   Detach every zone that should not regain transfer access first.
-3. After a direct write, or when attach and detach may have overlapped, read the live list and confirm it is what you intend:
+1. Set `feature_mode_allowed` to `true` (`DANS_FEATURE_MODE_ALLOWED=true` or `--feature-mode-allowed true`) on every DANS instance and restart them. The setting only allows enabling; it never changes the mode. It also lets operators turn on any other feature mode.
+2. Confirm backups of the DANS database are handled as secret material (see [Backup](#backup)): from now on they hold live TSIG secrets.
+3. Turn the mode on and check the result:
 
    ```sh
-   dans --output json zones transfer-keys list ZONE_ID
+   dans --output json tsig mode enable --confirm
+   dans --output json tsig mode show
    ```
 
-   Values reported as `unresolved` name no current key. Detach them, or create the intended key.
-4. A described key deleted outside DANS lists as `orphaned` until its description is removed or the key is recreated.
+   A `403` naming `feature_mode_allowed` means the instance that answered does not allow enabling. Enabling starts a new epoch with no managed keys or attachments; keys already in PowerDNS list as `unmanaged`.
+4. Create new keys with `dans tsig-keys create` and attach them with `dans zones transfer-keys attach ZONE_ID KEY_ID`. Existing PowerDNS keys stay usable but unmanaged; DANS does not import their secrets.
+
+While the mode is on, DANS rejects PowerDNS-compatible TSIG key writes and `TSIG-ALLOW-AXFR` metadata writes with `409`, audited as `dans.powerdns_tsig_write.rejected`, and the error names the DANS route to use. Alert on that action: it means a client still writes the old way.
+
+To turn the mode off, run `dans tsig mode disable --confirm`. Disabling is always allowed, changes nothing in PowerDNS, and keeps the stored rows unused; the next enable deletes them. Until then the database, and every backup taken meanwhile, still holds those keys' plaintext secrets, and the keys and attachments created while the mode was on stay active in PowerDNS. Keep handling backups as secret material after disabling.
+
+### Direct writes, drift, and resync
+
+DANS serializes its own TSIG changes across every API instance, but writes made directly to PowerDNS or with `pdnsutil` bypass DANS and its locks. They show up as drift. DANS never repairs drift on its own.
+
+1. Read drift for every key and attachment, or for one zone:
+
+   ```sh
+   dans --output json tsig-keys drift
+   dans --output json zones transfer-keys drift ZONE_ID
+   ```
+
+   `missing_upstream`, `algorithm_mismatch`, and `secret_mismatch` describe managed state PowerDNS no longer matches. `unmanaged` items exist only in PowerDNS. A `503` means the read did not complete; it never reports a partial result as clean.
+2. Decide whether the direct write was intended. If PowerDNS should match DANS, push the managed differences:
+
+   ```sh
+   dans --output json tsig-keys resync --confirm
+   dans --output json zones transfer-keys resync ZONE_ID --confirm
+   ```
+
+   Resync recreates missing keys, replaces mismatched ones with the stored algorithm and secret, and merges missing attachments. It never removes or changes an unmanaged key or value. It stops at the first failure without retrying: a `502` result is a definite failure, and a `504` means the outcome is unknown, so read drift again before repeating it.
+3. Remove an unmanaged value with `dans zones transfer-keys detach ZONE_ID DETACH_ID --confirm`, using the `detach_id` that `dans zones transfer-keys list ZONE_ID` reports for it, and an unmanaged key with `dans tsig-keys delete KEY_ID --confirm`.
+
+### Rotating and deleting keys
+
+Rotate a managed key's secret, then deploy the new secret to every secondary that uses it. The old secret stops working as soon as PowerDNS accepts the change:
+
+```sh
+umask 077
+dans --output json tsig-keys rotate KEY_ID --confirm >rotated-key.json
+```
+
+The secret appears only in that output. Use `dans tsig-keys reveal KEY_ID` (audited) to read a managed key's current secret again.
+
+Before deleting a key, check which zones list it:
+
+```sh
+dans --output json tsig-keys usage KEY_ID
+dans tsig-keys delete KEY_ID --confirm
+```
+
+Delete detaches the key from every zone that lists it, then deletes it. If a detach or the deletion fails, the output lists the detached and failed zones and the key still exists (or its state is unknown after a timeout); read usage and drift before deciding on another attempt. A DANS change that waits longer than `database_lock_timeout` for another one returns `503`; read the live state before repeating it.

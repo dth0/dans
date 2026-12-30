@@ -51,6 +51,10 @@ type ServeConfig struct {
 	ShutdownTimeout               time.Duration
 	RateLimitEnabled              bool
 	RateLimitRedisTimeout         time.Duration
+	// FeatureModeAllowed lets this instance turn any feature mode, such as
+	// managed TSIG mode, on. It never turns a mode on by itself, and a mode
+	// already on is followed regardless.
+	FeatureModeAllowed bool
 	// RedisURL, RateLimitPolicy, and RateLimitWarnings are resolved only when
 	// rate limiting is enabled.
 	RedisURL          httpapi.Secret
@@ -184,6 +188,13 @@ func (config Config) serveLimits() (ServeConfig, error) {
 	case "false":
 	default:
 		return ServeConfig{}, errors.New("validate config: rate_limit_enabled must be true or false")
+	}
+	switch config.FeatureModeAllowed {
+	case "true":
+		result.FeatureModeAllowed = true
+	case "false":
+	default:
+		return ServeConfig{}, errors.New("validate config: feature_mode_allowed must be true or false")
 	}
 	timeout, err := time.ParseDuration(config.RateLimitRedisTimeout)
 	if err != nil || timeout < time.Millisecond || timeout > maxRateLimitTimeout {

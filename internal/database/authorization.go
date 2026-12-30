@@ -144,7 +144,7 @@ func (s *Store) RecordAuthorizationDenial(ctx context.Context, actor Actor, inpu
 	if err := requireActor(actor); err != nil {
 		return err
 	}
-	if input.Action == "" || input.TargetKind == "" || input.TargetID == "" || len(input.TargetID) > 1024 || len(input.RequestDigest) != sha256.Size {
+	if input.Action == "" || input.TargetKind == "" || input.TargetID == "" || len(input.TargetID) > MaxAuditTargetBytes || len(input.RequestDigest) != sha256.Size {
 		return ErrInvalid
 	}
 	details, err := json.Marshal(input.Details)

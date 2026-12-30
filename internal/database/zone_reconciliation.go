@@ -113,6 +113,9 @@ func (s *Store) PrepareZoneDeletionRetry(ctx context.Context, actor Actor, input
 	if !state.HasRetryable || state.HasPending || state.HasSucceeded || state.ConfirmedAbsent {
 		return ZoneDeletionPlan{}, ErrConflict
 	}
+	if _, err := forgetZoneTransferKeys(ctx, q, actor, binding.Upstream, "zone_deleted", binding.ZoneName, binding.PowerDNSZoneID); err != nil {
+		return ZoneDeletionPlan{}, err
+	}
 	intent, err := createDNSIntentWithQueries(ctx, q, actor, DNSIntentInput{
 		Action: "powerdns.zone.delete", TargetKind: "zone_binding", TargetID: binding.ID,
 		RequestDigest: input.RequestDigest, Deadline: input.Deadline,
@@ -148,7 +151,7 @@ func (s *Store) RebindZoneBinding(ctx context.Context, actor Actor, retiredBindi
 	if !retired.RetiredAt.Valid || input.Upstream != retired.Upstream || input.ZoneName != retired.ZoneName {
 		return ZoneBinding{}, ErrConflict
 	}
-	return s.ensureZoneBinding(ctx, actor, input, true)
+	return s.ensureZoneBinding(ctx, actor, input, bindRebound)
 }
 
 // ZoneBindingRecovery describes advisory actions; mutations always recheck state.

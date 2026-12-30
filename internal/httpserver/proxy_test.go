@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -371,7 +372,7 @@ func TestPowerDNSProxyCreatesBindingForObservedCreatedZone(t *testing.T) {
 	t.Parallel()
 
 	mutations := &recordingMutationStore{}
-	lifecycle := &recordingZoneLifecycle{}
+	lifecycle := &recordingZoneLifecycle{mutations: mutations}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
@@ -383,7 +384,7 @@ func TestPowerDNSProxyCreatesBindingForObservedCreatedZone(t *testing.T) {
 		t.Fatalf("construct upstream client: %v", err)
 	}
 	proxy := &PowerDNSProxy{
-		Upstream: client, Mutations: mutations, Lifecycle: lifecycle,
+		Upstream: client, Mutations: &recordingMutationStore{}, Lifecycle: lifecycle,
 		AuditFailures: &recordingAuditFailureReporter{}, LifecycleFailures: &recordingAuditFailureReporter{},
 		UpstreamID: "primary", MutationTimeout: time.Second,
 	}
@@ -503,10 +504,10 @@ func TestPowerDNSProxyPreservesCreatedZoneResponseAndLatchesBindingFailure(t *te
 				t.Fatalf("construct upstream client: %v", err)
 			}
 			mutations := &recordingMutationStore{}
-			lifecycle := &recordingZoneLifecycle{bindErr: test.bindError}
+			lifecycle := &recordingZoneLifecycle{bindErr: test.bindError, mutations: mutations}
 			failures := &recordingAuditFailureReporter{}
 			proxy := &PowerDNSProxy{
-				Upstream: client, Mutations: mutations, Lifecycle: lifecycle,
+				Upstream: client, Mutations: &recordingMutationStore{}, Lifecycle: lifecycle,
 				AuditFailures: failures, LifecycleFailures: failures,
 				UpstreamID: "primary", MutationTimeout: time.Second,
 			}
@@ -684,11 +685,33 @@ type recordingZoneLifecycle struct {
 	mu              sync.Mutex
 	bindErr         error
 	prepareErr      error
+	lockErr         error
+	locks           [][]database.TSIGLock
 	bindings        []database.ZoneBindingInput
 	plans           []database.ZoneDeletionByUpstreamInput
 	outcomes        []database.ZoneDeletionOutcomeInput
 	outcomeRecorded chan struct{}
 	outcomeOnce     sync.Once
+	// mutations records the creation intents and outcomes made through the
+	// lifecycle store.
+	mutations *recordingMutationStore
+}
+
+func (lifecycle *recordingZoneLifecycle) intentStore() *recordingMutationStore {
+	lifecycle.mu.Lock()
+	defer lifecycle.mu.Unlock()
+	if lifecycle.mutations == nil {
+		lifecycle.mutations = &recordingMutationStore{}
+	}
+	return lifecycle.mutations
+}
+
+func (lifecycle *recordingZoneLifecycle) CreateDNSIntent(ctx context.Context, actor database.Actor, input database.DNSIntentInput) (database.DNSIntent, error) {
+	return lifecycle.intentStore().CreateDNSIntent(ctx, actor, input)
+}
+
+func (lifecycle *recordingZoneLifecycle) RecordDNSOutcome(ctx context.Context, input database.DNSOutcomeInput) (database.DNSOutcome, error) {
+	return lifecycle.intentStore().RecordDNSOutcome(ctx, input)
 }
 
 func (lifecycle *recordingZoneLifecycle) BindCreatedZone(_ context.Context, _ database.Actor, input database.ZoneBindingInput) (database.ZoneBinding, error) {
@@ -723,6 +746,17 @@ func (lifecycle *recordingZoneLifecycle) RecordZoneDeletionOutcome(_ context.Con
 		lifecycle.outcomeOnce.Do(func() { close(lifecycle.outcomeRecorded) })
 	}
 	return database.DNSOutcome{}, nil
+}
+
+func (lifecycle *recordingZoneLifecycle) WithZoneLifecycleLocks(_ context.Context, locks []database.TSIGLock, fn func(ZoneLifecycleStore) error) error {
+	lifecycle.mu.Lock()
+	lifecycle.locks = append(lifecycle.locks, locks)
+	lockErr := lifecycle.lockErr
+	lifecycle.mu.Unlock()
+	if lockErr != nil {
+		return lockErr
+	}
+	return fn(lifecycle)
 }
 
 func (lifecycle *recordingZoneLifecycle) snapshot() ([]database.ZoneBindingInput, []database.ZoneDeletionByUpstreamInput, []database.ZoneDeletionOutcomeInput) {
@@ -772,4 +806,79 @@ func (store *recordingMutationStore) snapshot() ([]database.DNSIntentInput, []da
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	return append([]database.DNSIntentInput(nil), store.intents...), append([]database.DNSOutcomeInput(nil), store.outcomes...)
+}
+
+// Zone creation and deletion hold the zone's TSIG lock, and a lock a
+// transfer-key change holds past the wait limit fails them before PowerDNS is
+// contacted.
+func TestPowerDNSProxyZoneLifecycleHoldsTheZoneLock(t *testing.T) {
+	t.Parallel()
+	var upstreamCalls atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		upstreamCalls.Add(1)
+		if request.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"id":"example.org.","name":"example.org."}`)
+	}))
+	t.Cleanup(server.Close)
+	client, err := upstream.New(upstream.TransportConfig{URL: server.URL, Timeout: time.Second}, httpapi.NewSecret("upstream-key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlocked := &recordingMutationStore{}
+	send := func(lifecycle *recordingZoneLifecycle, method string) *httptest.ResponseRecorder {
+		proxy := &PowerDNSProxy{
+			Upstream: client, Mutations: unlocked, Lifecycle: lifecycle,
+			AuditFailures: &recordingAuditFailureReporter{}, LifecycleFailures: &recordingAuditFailureReporter{},
+			UpstreamID: "primary", MutationTimeout: time.Second,
+		}
+		response := httptest.NewRecorder()
+		if method == http.MethodPost {
+			request := operatorRequestContext(httptest.NewRequest(method, "/api/v1/servers/localhost/zones", strings.NewReader(`{"name":"Example.Org","kind":"Native"}`)), "request-zone-lock")
+			request.Header.Set("Content-Type", "application/json")
+			proxy.CreateZone(response, request, api.ServerId("localhost"), api.CreateZoneParams{})
+		} else {
+			request := operatorRequestContext(httptest.NewRequest(method, "/api/v1/servers/localhost/zones/=45xample.org.", nil), "request-zone-lock")
+			proxy.DeleteZone(response, request, api.ServerId("localhost"), api.ZoneId("=45xample.org."))
+		}
+		return response
+	}
+	want := []database.TSIGLock{database.TSIGZoneLock("primary", "example.org.")}
+	for _, method := range []string{http.MethodPost, http.MethodDelete} {
+		lifecycle := &recordingZoneLifecycle{}
+		if response := send(lifecycle, method); response.Code >= 300 {
+			t.Errorf("%s = %d %s", method, response.Code, response.Body.String())
+		}
+		if len(lifecycle.locks) != 1 || !slices.Equal(lifecycle.locks[0], want) {
+			t.Errorf("%s locks = %v, want %v", method, lifecycle.locks, want)
+		}
+		if method == http.MethodPost {
+			if intents, outcomes := lifecycle.intentStore().snapshot(); len(intents) != 1 || len(outcomes) != 1 {
+				t.Errorf("creation intents %v and outcomes %v on the locked store, want one each", intents, outcomes)
+			}
+		}
+	}
+	// Every store call of a zone change uses the connection holding its lock,
+	// so it never needs a second one from the pool.
+	if intents, outcomes := unlocked.snapshot(); len(intents) != 0 || len(outcomes) != 0 {
+		t.Errorf("intents %v and outcomes %v outside the lock", intents, outcomes)
+	}
+	calls := upstreamCalls.Load()
+	for _, method := range []string{http.MethodPost, http.MethodDelete} {
+		lifecycle := &recordingZoneLifecycle{lockErr: fmt.Errorf("%w: lock timeout", database.ErrTSIGLockUnavailable)}
+		response := send(lifecycle, method)
+		if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "transfer-key change on this zone") {
+			t.Errorf("%s with the zone locked = %d %s", method, response.Code, response.Body.String())
+		}
+		if bindings, plans, _ := lifecycle.snapshot(); len(bindings) != 0 || len(plans) != 0 {
+			t.Errorf("%s with the zone locked recorded bindings %v and plans %v", method, bindings, plans)
+		}
+	}
+	if got := upstreamCalls.Load(); got != calls {
+		t.Errorf("upstream calls with the zone locked = %d, want none", got-calls)
+	}
 }

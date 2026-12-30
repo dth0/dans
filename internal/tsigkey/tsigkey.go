@@ -192,6 +192,24 @@ func DecodeID(id string) (string, error) {
 	return Canonical(string(decoded))
 }
 
+// CanonicalZone is Canonical for zone names, which include the root zone,
+// written as a single dot. '=' is literal, as in key names.
+func CanonicalZone(name string) (string, error) {
+	if name == "." {
+		return ".", nil
+	}
+	return Canonical(name)
+}
+
+// DecodeZoneID is DecodeID for PowerDNS zone IDs, which PowerDNS escapes as it
+// escapes key IDs and which include the root zone's ID =2E.
+func DecodeZoneID(id string) (string, error) {
+	if id == "." || strings.EqualFold(id, "=2E") {
+		return ".", nil
+	}
+	return DecodeID(id)
+}
+
 // EncodeID returns the PowerDNS key ID of a canonical key name, escaped as
 // PowerDNS escapes it, with uppercase hex.
 func EncodeID(name string) string {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -198,5 +199,30 @@ func TestTSIGCursorIsBoundToPrefix(t *testing.T) {
 	}
 	if after, err := decodeTSIGCursor(nil, "x"); err != nil || after != "" {
 		t.Errorf("nil cursor = %q, %v", after, err)
+	}
+}
+
+// A zone's lock is the same whether the zone is named or given by its
+// PowerDNS ID; '=' is literal in a name and an escape in an ID.
+func TestZoneLifetimeLocksTreatNamesLiterally(t *testing.T) {
+	t.Parallel()
+	literal := []database.TSIGLock{database.TSIGZoneLock("primary", "my=5fzone.example.")}
+	root := []database.TSIGLock{database.TSIGZoneLock("primary", ".")}
+	for _, tt := range []struct {
+		name, zoneName, zoneID string
+		want                   []database.TSIGLock
+	}{
+		{"name", "My=5Fzone.example.", "", literal},
+		{"ID", "", "my=3D5Fzone.example.", literal},
+		{"name and ID", "my=5fzone.example.", "my=3D5fzone.example.", literal},
+		{"escaped ID", "", "my=5Fzone.example.", []database.TSIGLock{database.TSIGZoneLock("primary", "my_zone.example.")}},
+		{"root zone", ".", "=2E", root},
+	} {
+		if got := zoneLifetimeLocks("primary", tt.zoneName, tt.zoneID); !slices.Equal(got, tt.want) {
+			t.Errorf("%s: zoneLifetimeLocks(%q, %q) = %v, want %v", tt.name, tt.zoneName, tt.zoneID, got, tt.want)
+		}
+	}
+	if name, ok := transferZoneName("=2E"); !ok || name != "." {
+		t.Errorf("transferZoneName(=2E) = %q, %v; want the root zone", name, ok)
 	}
 }

@@ -29,6 +29,9 @@ type DNSIntentInput struct {
 
 const maxIntentDetails = 8
 
+// MaxAuditTargetBytes is the longest audit target ID the store accepts.
+const MaxAuditTargetBytes = 1024
+
 type DNSIntent struct {
 	EventID     string
 	OperationID string

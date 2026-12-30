@@ -104,11 +104,12 @@ func (runtime *RuntimeServer) Serve(ctx context.Context, config ServeConfig) err
 	}
 	defer closeRateLimiter()
 	dans, err := httpserver.NewDANSOperations(httpserver.GeneratedConfig{
-		Store:           store,
-		Upstream:        upstreamClient,
-		UpstreamID:      config.PowerDNSUpstream,
-		MutationTimeout: config.PowerDNSTimeout,
-		AuditFailures:   auditHealth,
+		Store:              store,
+		Upstream:           upstreamClient,
+		UpstreamID:         config.PowerDNSUpstream,
+		MutationTimeout:    config.PowerDNSTimeout,
+		AuditFailures:      auditHealth,
+		FeatureModeAllowed: config.FeatureModeAllowed,
 	})
 	if err != nil {
 		return fmt.Errorf("serve runtime: configure generated handlers: %w", err)
@@ -126,10 +127,11 @@ func (runtime *RuntimeServer) Serve(ctx context.Context, config ServeConfig) err
 		Upstream:          upstreamClient,
 		DANS:              dans,
 		Mutations:         store,
-		Lifecycle:         store,
+		Lifecycle:         httpserver.DatabaseZoneLifecycle{Store: store},
 		Denials:           store,
 		AuditFailures:     auditHealth,
 		LifecycleFailures: auditHealth,
+		TSIGRejections:    store,
 		UpstreamID:        config.PowerDNSUpstream,
 		MutationTimeout:   config.PowerDNSTimeout,
 		RateLimiter:       rateLimiter,

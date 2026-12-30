@@ -12,6 +12,8 @@ PostgreSQL and PowerDNS are external dependencies. The examples do not publish t
 
 Both examples enable per-identity rate limiting and run their own Redis for it. Redis holds only disposable bucket state: it runs without persistence, needs no backup, and may be restarted or flushed at any time, which resets every bucket to full. If Redis is unavailable, DANS admits requests unmetered and logs `rate_limit.fail_open` warnings; readiness does not depend on it. Redis joins only a private network shared with DANS, and DANS authenticates as an ACL user that can run only the bucket script's commands on `dans:rl:*` keys and `PING` for health checks. To run without rate limiting, remove the `DANS_RATE_LIMIT_ENABLED` and `DANS_REDIS_URL_FILE` settings and the Redis service. See [rate limiting](../docs/cli.md#rate-limiting) for limits and the optional policy file.
 
+Managed TSIG mode is off in both examples. To let operators turn it on, set `DANS_FEATURE_MODE_ALLOWED=true` on every DANS instance, then run `dans tsig mode enable --confirm`. The setting allows enabling any feature mode, and only allows it; the mode is stored in PostgreSQL, so once it has been turned on, database backups hold live TSIG secrets, also after it is turned off until the next turn-on deletes them. See [feature modes](../docs/cli.md#feature-modes).
+
 Generate one random password and write it into two secret files: the Redis URL for DANS and the ACL file for Redis.
 
 ```sh
