@@ -87,6 +87,13 @@
 - [x] 14.3 Make a key deletion lock every zone that records an attachment of the key and refuse with `409` when one appears before its locks are held; verify with a handler test for both cases and an application test where PowerDNS rejects a key deletion while a zone deletion waits.
 - [x] 14.4 Update the spec delta, `docs/api.md`, and `verification.md`, and rerun the final verification.
 
+## 15. Final review
+
+- [x] 15.1 Make zone creation write its intent and outcome through the store holding the zone lock; verify with a proxy test that the unlocked mutation store records nothing and a PostgreSQL application test that creates and deletes a zone with a one-connection request pool.
+- [x] 15.2 Accept the root zone (`=2E`) on the zone transfer-key routes and report its name as `.`; verify with `tsigkey` tests and a handler test that attaches, reads drift, resyncs, and detaches on the root zone.
+- [x] 15.3 Read zone names literally and decode only zone IDs in the forget step and the zone locks; verify with a PostgreSQL test where creating `my=5fzone` keeps `my_zone`'s attachment and deleting `=2E` forgets the root zone's, and a lock-name unit test.
+- [x] 15.4 Decode a zone-create body once, keeping the `409` rejection for a body that fails the decode; update the spec delta, `docs/api.md`, and `verification.md`, and rerun the final verification.
+
 ## Workflow follow-up
 
 - Archive the change after the project's review requirements are satisfied.

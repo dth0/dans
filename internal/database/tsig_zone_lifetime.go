@@ -10,22 +10,25 @@ import (
 
 // forgetZoneTransferKeys removes the recorded transfer-key attachments of a
 // zone whose lifetime is ending or starting, in every epoch, so a resync never
-// restores them to a different zone of the same name. zoneNames are the
-// zone's binding name and its PowerDNS zone ID; attachments are recorded
-// under the canonical name of the ID. The zone's TSIG lock is held until the
+// restores them to a different zone of the same name. The zone is given by its
+// binding name, its PowerDNS zone ID, or both, either one empty when unknown;
+// attachments are recorded under the canonical name of the ID, and '=' in the
+// name is literal. The zone's TSIG lock is held until the
 // transaction ends, so a transfer-key change in progress on the zone finishes
 // first and none starts before the commit. It records one audit event when
 // any attachment was removed.
-func forgetZoneTransferKeys(ctx context.Context, q *Queries, actor Actor, upstream, reason string, zoneNames ...string) (int64, error) {
+func forgetZoneTransferKeys(ctx context.Context, q *Queries, actor Actor, upstream, reason, zoneName, zoneID string) (int64, error) {
 	var names []string
-	for _, zoneName := range zoneNames {
-		name, err := tsigkey.DecodeID(zoneName)
-		if err != nil {
-			continue
-		}
-		if !slices.Contains(names, name) {
+	add := func(name string, err error) {
+		if err == nil && !slices.Contains(names, name) {
 			names = append(names, name)
 		}
+	}
+	if zoneName != "" {
+		add(tsigkey.CanonicalZone(zoneName))
+	}
+	if zoneID != "" {
+		add(tsigkey.DecodeZoneID(zoneID))
 	}
 	// TSIG changes take zone locks in name order.
 	slices.Sort(names)

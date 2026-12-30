@@ -158,6 +158,14 @@ func (store *benchmarkZoneDeletionStore) WithZoneLifecycleLocks(_ context.Contex
 	return fn(store)
 }
 
+func (*benchmarkZoneDeletionStore) CreateDNSIntent(context.Context, database.Actor, database.DNSIntentInput) (database.DNSIntent, error) {
+	return database.DNSIntent{}, database.ErrInvalid
+}
+
+func (*benchmarkZoneDeletionStore) RecordDNSOutcome(context.Context, database.DNSOutcomeInput) (database.DNSOutcome, error) {
+	return database.DNSOutcome{}, database.ErrInvalid
+}
+
 func (*benchmarkZoneDeletionStore) BindCreatedZone(context.Context, database.Actor, database.ZoneBindingInput) (database.ZoneBinding, error) {
 	return database.ZoneBinding{}, database.ErrInvalid
 }

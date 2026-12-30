@@ -63,19 +63,6 @@ func auditTargetID(target string) string {
 	return target[:end]
 }
 
-// requestedZoneTarget is the audit target of a zone-create request: the
-// requested zone name, like the target of the creation itself, or the
-// collection path when the body names no zone.
-func (proxy *PowerDNSProxy) requestedZoneTarget(request *http.Request, body []byte) string {
-	var requested struct {
-		Name *string `json:"name"`
-	}
-	if json.Unmarshal(body, &requested) == nil && requested.Name != nil && *requested.Name != "" {
-		return proxy.UpstreamID + ":" + *requested.Name
-	}
-	return proxy.resourceTarget(request)
-}
-
 // bufferBody reads the request body and replaces it with a rereadable copy.
 func bufferBody(request *http.Request) ([]byte, error) {
 	body, err := readBody(request)

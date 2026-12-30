@@ -65,7 +65,7 @@ func newGatewayHarness(t *testing.T) *gatewayHarness {
 	}
 	harness := &gatewayHarness{pdns: fake, mutations: &recordingMutationStore{}, rejections: &recordingTSIGRejections{}, failures: &recordingAuditFailureReporter{}}
 	harness.proxy = &PowerDNSProxy{
-		Upstream: client, Mutations: harness.mutations, Lifecycle: &recordingZoneLifecycle{}, TSIGRejections: harness.rejections,
+		Upstream: client, Mutations: harness.mutations, Lifecycle: &recordingZoneLifecycle{mutations: harness.mutations}, TSIGRejections: harness.rejections,
 		AuditFailures: harness.failures, LifecycleFailures: harness.failures, UpstreamID: "primary", MutationTimeout: time.Second,
 	}
 	return harness

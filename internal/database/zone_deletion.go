@@ -89,7 +89,7 @@ func (s *Store) PrepareZoneDeletionByUpstreamZoneID(ctx context.Context, actor A
 		if history {
 			return ZoneDeletionPlan{}, ErrConflict
 		}
-		if _, err := forgetZoneTransferKeys(ctx, q, actor, input.Upstream, "zone_deleted", input.PowerDNSZoneID); err != nil {
+		if _, err := forgetZoneTransferKeys(ctx, q, actor, input.Upstream, "zone_deleted", "", input.PowerDNSZoneID); err != nil {
 			return ZoneDeletionPlan{}, err
 		}
 		intent, err := createDNSIntentWithQueries(ctx, q, actor, DNSIntentInput{

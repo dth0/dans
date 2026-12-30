@@ -160,3 +160,38 @@ func TestCanonicalTreatsEqualsSignLiterally(t *testing.T) {
 		t.Errorf("Canonical(my=5Fkey) = %q, %v; want the literal name", got, err)
 	}
 }
+
+func TestZoneNamesAndIDsIncludeTheRootZone(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct{ name, want string }{
+		{".", "."}, {"Example.Org", "example.org."}, {"my=5Fzone.example.", "my=5fzone.example."},
+	} {
+		if got, err := CanonicalZone(tt.name); err != nil || got != tt.want {
+			t.Errorf("CanonicalZone(%q) = %q, %v; want %q", tt.name, got, err, tt.want)
+		}
+	}
+	for _, tt := range []struct{ id, want string }{
+		{"=2E", "."}, {"=2e", "."}, {".", "."}, {"my=5Fzone.example.", "my_zone.example."}, {"my=3D5fzone.example.", "my=5fzone.example."},
+	} {
+		if got, err := DecodeZoneID(tt.id); err != nil || got != tt.want {
+			t.Errorf("DecodeZoneID(%q) = %q, %v; want %q", tt.id, got, err, tt.want)
+		}
+	}
+	for _, invalid := range []string{"", ".."} {
+		if got, err := CanonicalZone(invalid); err == nil {
+			t.Errorf("CanonicalZone(%q) = %q, want an error", invalid, got)
+		}
+	}
+	if got, err := CanonicalZone("=2E."); err != nil || got != "=2e." {
+		t.Errorf("CanonicalZone(=2E.) = %q, %v; want the literal name", got, err)
+	}
+	for _, invalid := range []string{"", "..", "=2E."} {
+		if got, err := DecodeZoneID(invalid); err == nil {
+			t.Errorf("DecodeZoneID(%q) = %q, want an error", invalid, got)
+		}
+	}
+	if fromID, err := DecodeZoneID(EncodeID(".")); err != nil || fromID != "." {
+		t.Errorf("DecodeZoneID(EncodeID(.)) = %q, %v", fromID, err)
+	}
+}

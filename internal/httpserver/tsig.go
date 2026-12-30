@@ -57,10 +57,19 @@ func transferValueIs(value, name string) bool {
 // tsigZoneLockName names a zone's transfer-key lock. PowerDNS decodes zone
 // IDs as it decodes key IDs, so every spelling of a zone ID shares one name.
 func tsigZoneLockName(zoneID string) string {
-	if name, err := tsigkey.DecodeID(zoneID); err == nil {
+	if name, err := tsigkey.DecodeZoneID(zoneID); err == nil {
 		return name
 	}
 	return zoneID
+}
+
+// tsigZoneNameLockName is tsigZoneLockName for a zone name, in which '=' is
+// literal, so a zone shares one lock whether its name or its ID is given.
+func tsigZoneNameLockName(zoneName string) string {
+	if name, err := tsigkey.CanonicalZone(zoneName); err == nil {
+		return name
+	}
+	return zoneName
 }
 
 // tsigDisplayName is the key or zone name DANS reports and pushes: the
@@ -79,8 +88,8 @@ func tsigZoneDisplayName(canonical string) string {
 // transferZoneName returns the canonical name of a zone ID, under which its
 // managed attachments are recorded, when the ID decodes to one.
 func transferZoneName(zoneID string) (string, bool) {
-	name, err := tsigkey.DecodeID(zoneID)
-	return name, err == nil && name != "."
+	name, err := tsigkey.DecodeZoneID(zoneID)
+	return name, err == nil
 }
 
 func zoneSortKey(name string) string {

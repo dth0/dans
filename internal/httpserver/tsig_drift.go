@@ -156,12 +156,7 @@ func (h *TSIGHandler) readDrift(ctx context.Context, store TSIGStore, actor data
 			return tsigDriftState{}, incompleteDrift(err)
 		}
 		for _, zone := range zones {
-			// Key-name rules reject the root zone's name. The root zone cannot
-			// hold managed attachments, but its unmanaged values are drift.
-			name, err := tsigkey.DecodeID(*zone.Id)
-			if err != nil && *zone.Name == "." {
-				name, err = ".", nil
-			}
+			name, err := tsigkey.DecodeZoneID(*zone.Id)
 			if err != nil {
 				return tsigDriftState{}, incompleteDrift(fmt.Errorf("PowerDNS zone ID %q does not name a zone: %w", *zone.Id, err))
 			}
@@ -267,7 +262,7 @@ func (h *TSIGHandler) readDrift(ctx context.Context, store TSIGStore, actor data
 		item.KeyId = nullableText(tsigKeyID(row.Name))
 		item.KeyName = nullableText(tsigDisplayName(row.Name))
 		item.ZoneId = nullableText(zoneIDs[attachment.ZoneName])
-		item.ZoneName = nullableText(tsigDisplayName(attachment.ZoneName))
+		item.ZoneName = nullableText(tsigZoneDisplayName(attachment.ZoneName))
 		item.Value = nullableText(tsigDisplayName(row.Name))
 		item.Algorithm = nullableText(row.Algorithm)
 		state.entries = append(state.entries, tsigDriftEntry{item: item, row: row, keyName: row.Name, zoneID: zoneIDs[attachment.ZoneName], zoneName: attachment.ZoneName})

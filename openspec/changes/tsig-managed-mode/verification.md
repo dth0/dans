@@ -1,6 +1,6 @@
 # Verification
 
-Verified on 2026-12-28, and again on 2026-12-29 after three rounds of code review fixes and the maintainer's review of [PR #22](https://github.com/ncode/dans/pull/22) (see [Review fixes](#review-fixes)), and on 2026-12-30 after the maintainer's second review, on macOS (Apple M4 Max) against the uncommitted working tree (on top of `main` at `0a78d82`, then on top of this branch's `803c8ec`). The Docker integration gate ran in the native-Linux Debian 13 (trixie) arm64 `ghbuilder` Lima VM (4 vCPUs, 8 GiB, Docker 26.1.5 with Compose 2.26.1), which mounts the same working tree and pulls the pinned images from their registries.
+Verified on 2026-12-28, and again on 2026-12-29 after three rounds of code review fixes and the maintainer's review of [PR #22](https://github.com/ncode/dans/pull/22) (see [Review fixes](#review-fixes)), and on 2026-12-30 after the maintainer's second review and a final review, on macOS (Apple M4 Max) against the uncommitted working tree (on top of `main` at `0a78d82`, then on top of this branch's `803c8ec`). The Docker integration gate ran in the native-Linux Debian 13 (trixie) arm64 `ghbuilder` Lima VM (4 vCPUs, 8 GiB, Docker 26.1.5 with Compose 2.26.1), which mounts the same working tree and pulls the pinned images from their registries.
 
 ## Footprint
 
@@ -19,8 +19,8 @@ Ready-idle VmRSS in the VM, the highest of five samples per instance, against th
 
 | Leg | dans-a | dans-b |
 | --- | --- | --- |
-| pg16 | 33,160 KiB | 32,312 KiB |
-| pg18 | 31,900 KiB | 32,268 KiB |
+| pg16 | 30,124 KiB | 32,076 KiB |
+| pg18 | 32,108 KiB | 32,332 KiB |
 
 ## Review fixes
 
@@ -59,6 +59,14 @@ The maintainer's second review led to these changes:
 - Key deletion also locks the zones where DANS records an attachment of the key, not only the zones where PowerDNS lists it, because a rejected deletion's undo restores those attachments. It checks both lists again under the locks and returns `409` if the key reached another zone meanwhile. An application test holds a key deletion that PowerDNS rejects on a zone whose upstream value was removed, sees the zone deletion wait, and finds nothing recorded or pushed afterwards. Because an attach that records first now has its zone locked by the delete, a delete racing an attach waits and detaches the key instead of returning `409`; the race tests were updated.
 - Each new test fails with its fix disabled, and the 503 mapping and the lock sets are covered by handler and proxy tests.
 
+A final review of the branch led to these changes:
+
+- Zone creation writes its intent and outcome through the store that holds the zone lock, as deletion already did. Before, it took a second request connection while holding the first, so with a one-connection request pool (`database_max_connections=4` with the default reserves) every creation waited until the request timeout. A PostgreSQL application test creates and deletes a zone with a one-connection pool, and a proxy test checks that the unlocked mutation store records nothing.
+- The root zone (`=2E`) takes managed transfer keys: attach, detach, zone drift, and zone resync accept it instead of returning `422`, report its name as `.`, and its attachments end with the zone like any other.
+- Zone names are read literally and only zone IDs are decoded, in the forget step and the zone locks, so creating `my=5fzone.example.` no longer forgets or locks `my_zone.example.`.
+- A zone-create body is decoded once; a body that fails the decode is still rejected with `409` when it sets `master_tsig_key_ids` in managed mode, with the collection as its audit target.
+- Each new test fails with its fix disabled. The release executables are unchanged in size.
+
 ## Results
 
 | Check | Result |
@@ -76,7 +84,7 @@ The maintainer's second review led to these changes:
 | `make integration` (`scripts/integration.sh postgres:16.14` and `postgres:18.4`) | pass on both legs, including the managed TSIG gate and the ready-idle VmRSS gate; rerun after each round of review fixes, passing again |
 | `openspec validate tsig-managed-mode --strict` | pass |
 
-After the maintainer's second review fixes, every check above was rerun; the footprint and VmRSS figures are from that final run. The new zone-lock application tests also passed ten repeated runs.
+After the final review fixes, every check above was rerun except `make frontend-test`, which last ran after the maintainer's second review; neither round changed the web console. The footprint and VmRSS figures are from that final run. The zone-lock application tests also passed ten repeated runs.
 
 Under load, `go test ./...` failed twice in timing-sensitive tests that this change does not touch (`TestRedisTLSHandshakeFailsOpenWithinTimeout` and `TestRateLimitAdmittedResponseKeepsUpstreamFidelity`). Both passed three reruns alone, and a later full `go test ./...` passed.
 

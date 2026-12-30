@@ -2041,3 +2041,44 @@ func TestTSIGKeyResyncStopsAtAttachmentOfZoneMissingUpstream(t *testing.T) {
 		t.Errorf("writes = %v", writes)
 	}
 }
+
+func TestTSIGRootZoneTakesManagedTransferKeys(t *testing.T) {
+	t.Parallel()
+	h := newTSIGHarness(t, time.Second)
+	h.store.seedKey("xfr-key", "hmac-sha256", "c2VjcmV0", "Managed")
+	h.pdns.addKey("xfr-key", "hmac-sha256", "c2VjcmV0")
+	h.pdns.set(func(fake *fakePowerDNS) {
+		fake.zones = append(fake.zones, [2]string{"=2E", "."})
+		fake.metadata["=2E"] = []string{"legacy"}
+	})
+
+	attached := decodeTSIGResponse[api.ZoneTransferKeyList](t, h.do(http.MethodPut, "/zones/=2E/transfer-keys/xfr-key", ""), http.StatusOK)
+	if len(attached.Items) != 2 || attached.Items[1].Value != "xfr-key" || attached.Items[1].Status != "managed" {
+		t.Errorf("attach list = %+v", attached.Items)
+	}
+	if got := h.pdns.transferValues("=2E"); !slices.Equal(got, []string{"legacy", "xfr-key"}) {
+		t.Errorf("root zone metadata = %v", got)
+	}
+	report := decodeTSIGResponse[api.TSIGDriftReport](t, h.do(http.MethodGet, "/zones/=2E/transfer-keys/drift", ""), http.StatusOK)
+	if got := driftSummary(report.Items); !slices.Equal(got, []string{"attachment unmanaged legacy. =2E"}) {
+		t.Errorf("root zone drift = %v, want only the unmanaged value", got)
+	}
+
+	h.pdns.set(func(fake *fakePowerDNS) { fake.metadata["=2E"] = []string{"legacy"} })
+	result := decodeTSIGResponse[api.TSIGResyncResult](t, h.do(http.MethodPost, "/zones/=2E/transfer-keys/resync", ""), http.StatusOK)
+	if got := driftSummary(result.Applied); !slices.Equal(got, []string{"attachment missing_upstream xfr-key. =2E"}) || len(result.Failed) != 0 ||
+		nullableValue[api.NullableString](t, result.Applied[0].ZoneName) != "." {
+		t.Errorf("root zone resync = %v %+v", got, result)
+	}
+	if got := h.pdns.transferValues("=2E"); !slices.Equal(got, []string{"legacy", "xfr-key"}) {
+		t.Errorf("root zone metadata after resync = %v", got)
+	}
+
+	detached := decodeTSIGResponse[api.ZoneTransferKeyList](t, h.do(http.MethodDelete, "/zones/=2E/transfer-keys/xfr-key", ""), http.StatusOK)
+	if len(detached.Items) != 1 || detached.Items[0].Value != "legacy" {
+		t.Errorf("detach list = %+v", detached.Items)
+	}
+	if got := h.pdns.transferValues("=2E"); !slices.Equal(got, []string{"legacy"}) {
+		t.Errorf("root zone metadata after detach = %v", got)
+	}
+}

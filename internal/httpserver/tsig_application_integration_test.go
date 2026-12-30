@@ -670,3 +670,33 @@ func TestTSIGZoneDeletionWaitsForKeyDeletion(t *testing.T) {
 		t.Errorf("resync wrote %v; TSIG-ALLOW-AXFR = %v", got, fake.transferValues("held.example."))
 	}
 }
+
+// A zone creation or deletion makes every database call on the connection
+// holding the zone's lock, so it completes with one connection in the pool.
+func TestZoneLifecycleRunsOnOnePooledConnection(t *testing.T) {
+	t.Parallel()
+	conn, dsn := benchtest.NewPostgres(t)
+	if err := database.Migrate(t.Context(), conn); err != nil {
+		t.Fatal(err)
+	}
+	benchtest.Seed(t, conn)
+	benchtest.Exec(t, conn, "UPDATE identities SET is_operator=true WHERE id=$1", benchtest.IdentityID)
+	config, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.MaxConns = 1
+	pool, err := pgxpool.NewWithConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	server := newTSIGApplication(t, pool, fakeUpstream(t, newFakePowerDNS(t, nil)), io.Discard)
+	enableTSIGMode(t, server)
+
+	expectCall(t, server, http.MethodPost, zonesPath, `{"name":"single.example.","kind":"Native"}`, http.StatusCreated)
+	expectCall(t, server, http.MethodDelete, zonesPath+"/single.example.", "", http.StatusNoContent)
+	if got := queryCount(t, conn, "SELECT count(*) FROM audit_events WHERE event_kind = 'dns_outcome' AND action IN ('powerdns.zone.create', 'powerdns.zone.delete')"); got != 2 {
+		t.Errorf("zone outcomes = %d, want the creation's and the deletion's", got)
+	}
+}

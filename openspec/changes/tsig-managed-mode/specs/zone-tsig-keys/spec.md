@@ -131,7 +131,7 @@ While the mode is on, DANS SHALL replace a managed key's secret with a supplied 
 - **THEN** DANS returns `404 Not Found` and sends no upstream request
 
 ### Requirement: Managed transfer-key attachments
-While the mode is on, DANS SHALL attach a managed key to a zone, or detach it, by recording the attachment and writing the zone's merged `TSIG-ALLOW-AXFR` in one audited upstream request that preserves every other value. Attaching a key DANS does not manage MUST be refused with `409 Conflict`. Requests that do not change the list MUST NOT send a write.
+While the mode is on, DANS SHALL attach a managed key to a zone, or detach it, by recording the attachment and writing the zone's merged `TSIG-ALLOW-AXFR` in one audited upstream request that preserves every other value. Attaching a key DANS does not manage MUST be refused with `409 Conflict`. Requests that do not change the list MUST NOT send a write. The root zone, whose PowerDNS zone ID is `=2E`, MUST take managed attachments like any other zone.
 
 #### Scenario: Attach a managed key
 - **WHEN** an operator attaches a managed key to a zone that also lists an unmanaged value
@@ -144,6 +144,10 @@ While the mode is on, DANS SHALL attach a managed key to a zone, or detach it, b
 #### Scenario: Repeated attach
 - **WHEN** an operator attaches a key that is already attached
 - **THEN** DANS returns success with the current list and sends no metadata write
+
+#### Scenario: Attach to the root zone
+- **WHEN** an operator attaches a managed key to zone `=2E`
+- **THEN** DANS records the attachment for zone `.`, `TSIG-ALLOW-AXFR` of the root zone lists the key, and its drift and resync treat it like any other attachment
 
 ### Requirement: Zone transfer-key view
 While the mode is on, DANS SHALL report a zone's `TSIG-ALLOW-AXFR` values read live from PowerDNS, each marked as a managed attachment, an unmanaged value, or a managed attachment missing upstream. Each value SHALL carry a detach ID that removes exactly that value, or none when the value is not a valid key name. A malformed metadata response MUST be treated as an upstream error.
@@ -251,7 +255,7 @@ A managed TSIG change that takes its locks after the mode was turned off, or tur
 - **THEN** the delete returns `409 Conflict`, sends no upstream write, and the new key and its attachments are unchanged
 
 ### Requirement: Transfer-key attachments end with their zone
-DANS SHALL forget a zone's recorded attachments when it deletes the zone, in the same transaction that records the deletion, and when it creates a zone, for attachments still recorded under that name, even when the zone's binding is still active. Forgetting MUST wait for a DANS transfer-key change in progress on the zone and MUST be audited as a management change.
+DANS SHALL forget a zone's recorded attachments when it deletes the zone, in the same transaction that records the deletion, and when it creates a zone, for attachments still recorded under that name, even when the zone's binding is still active. Forgetting MUST wait for a DANS transfer-key change in progress on the zone and MUST be audited as a management change. DANS MUST read a zone's name literally and decode only its PowerDNS zone ID, so `=XX` in a name never selects another zone.
 
 #### Scenario: Delete and recreate a zone through DANS
 - **WHEN** an operator deletes a zone with a managed attachment through DANS, creates a zone with the same name, and resyncs all managed state
@@ -264,6 +268,11 @@ DANS SHALL forget a zone's recorded attachments when it deletes the zone, in the
 #### Scenario: Zone created by DANS, deleted outside DANS, created again
 - **WHEN** an operator creates a zone through DANS, attaches a managed key, deletes the zone directly in PowerDNS, and creates it again through DANS
 - **THEN** DANS forgets the attachment although the zone's binding is still active, and a resync sends no write
+
+#### Scenario: Zone name containing an escape sequence
+- **WHEN** DANS creates the zone `my=5fzone.example.` while `my_zone.example.` records an attachment
+- **THEN** DANS keeps the attachment of `my_zone.example.`
+
 #### Scenario: Deletion during a transfer-key change
 - **WHEN** DANS deletes a zone while a DANS transfer-key change on that zone is in progress
 - **THEN** the deletion waits for the change, or fails without retiring the zone when the database lock wait ends
@@ -273,7 +282,7 @@ DANS SHALL forget a zone's recorded attachments when it deletes the zone, in the
 - **THEN** DANS keeps that attachment
 
 ### Requirement: Zone creation and deletion are serialized with transfer-key changes
-DANS SHALL hold a zone's TSIG lock while it creates or deletes the zone, from before the PowerDNS request until the outcome is recorded, so a DANS transfer-key change on the zone waits for it. When the lock is not free within the database lock wait, DANS MUST return `503 Service Unavailable` and send no PowerDNS request.
+DANS SHALL hold a zone's TSIG lock while it creates or deletes the zone, from before the PowerDNS request until the outcome is recorded, so a DANS transfer-key change on the zone waits for it. Every database write of the creation or deletion MUST use the connection holding the lock, so it needs one connection from the pool. When the lock is not free within the database lock wait, DANS MUST return `503 Service Unavailable` and send no PowerDNS request.
 
 #### Scenario: Attach during a zone creation
 - **WHEN** an operator attaches a managed key to a zone after PowerDNS created it and before DANS bound it
@@ -286,6 +295,10 @@ DANS SHALL hold a zone's TSIG lock while it creates or deletes the zone, from be
 #### Scenario: Zone held by a transfer-key change
 - **WHEN** a zone creation or deletion cannot take the zone's lock within the database lock wait
 - **THEN** DANS returns `503 Service Unavailable` and sends nothing to PowerDNS
+
+#### Scenario: One database connection
+- **WHEN** the request pool has a single connection
+- **THEN** zone creation and deletion complete and record their outcomes
 
 ### Requirement: Key deletion holds zones with recorded attachments
 Deleting a managed key SHALL also hold every zone that records an attachment of the key, including zones PowerDNS no longer lists it in, until the deletion's outcome is recorded. A zone that starts recording the key before the locks are held MUST refuse the deletion with `409 Conflict` before any upstream write.

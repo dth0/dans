@@ -110,14 +110,17 @@ type RRsetMutationStore interface {
 }
 
 // ZoneLifecycleStore owns the generation changes which must bracket upstream
-// zone creation and deletion.
+// zone creation and deletion, and the creation's intent and outcome.
 type ZoneLifecycleStore interface {
+	CreateDNSIntent(context.Context, database.Actor, database.DNSIntentInput) (database.DNSIntent, error)
+	RecordDNSOutcome(context.Context, database.DNSOutcomeInput) (database.DNSOutcome, error)
 	BindCreatedZone(context.Context, database.Actor, database.ZoneBindingInput) (database.ZoneBinding, error)
 	PrepareZoneDeletionByUpstreamZoneID(context.Context, database.Actor, database.ZoneDeletionByUpstreamInput) (database.ZoneDeletionPlan, error)
 	RecordZoneDeletionOutcome(context.Context, database.ZoneDeletionPlan, database.ZoneDeletionOutcomeInput) (database.DNSOutcome, error)
 	// WithZoneLifecycleLocks runs fn while holding zone TSIG locks across
-	// every API instance. fn makes its lifecycle calls through the store it
-	// receives.
+	// every API instance. fn makes every store call through the store it
+	// receives, which uses the connection holding the locks, so a zone change
+	// needs one connection from the pool.
 	WithZoneLifecycleLocks(context.Context, []database.TSIGLock, func(ZoneLifecycleStore) error) error
 }
 
@@ -125,6 +128,14 @@ type ZoneLifecycleStore interface {
 // holding the zone's locks. It forwards only the interface's methods: embedding
 // the store would make the linker keep a wrapper for most of its methods.
 type DatabaseZoneLifecycle struct{ Store *database.Store }
+
+func (store DatabaseZoneLifecycle) CreateDNSIntent(ctx context.Context, actor database.Actor, input database.DNSIntentInput) (database.DNSIntent, error) {
+	return store.Store.CreateDNSIntent(ctx, actor, input)
+}
+
+func (store DatabaseZoneLifecycle) RecordDNSOutcome(ctx context.Context, input database.DNSOutcomeInput) (database.DNSOutcome, error) {
+	return store.Store.RecordDNSOutcome(ctx, input)
+}
 
 func (store DatabaseZoneLifecycle) BindCreatedZone(ctx context.Context, actor database.Actor, input database.ZoneBindingInput) (database.ZoneBinding, error) {
 	return store.Store.BindCreatedZone(ctx, actor, input)
@@ -142,12 +153,16 @@ func (store DatabaseZoneLifecycle) WithZoneLifecycleLocks(ctx context.Context, l
 	return store.Store.WithTSIGZoneLocks(ctx, locks, func(locked *database.Store) error { return fn(DatabaseZoneLifecycle{locked}) })
 }
 
-// zoneLifetimeLocks returns the TSIG locks of a zone's names or IDs, once
-// each and in the name order TSIG changes take them.
-func zoneLifetimeLocks(upstreamID string, zones ...string) []database.TSIGLock {
-	names := make([]string, 0, len(zones))
-	for _, zone := range zones {
-		if name := tsigZoneLockName(zone); !slices.Contains(names, name) {
+// zoneLifetimeLocks returns the TSIG locks of a zone given by its name, its
+// PowerDNS zone ID, or both, either one empty when unknown, once each and in
+// the name order TSIG changes take them.
+func zoneLifetimeLocks(upstreamID, zoneName, zoneID string) []database.TSIGLock {
+	names := make([]string, 0, 2)
+	if zoneName != "" {
+		names = append(names, tsigZoneNameLockName(zoneName))
+	}
+	if zoneID != "" {
+		if name := tsigZoneLockName(zoneID); !slices.Contains(names, name) {
 			names = append(names, name)
 		}
 	}
@@ -411,7 +426,7 @@ func (proxy *PowerDNSProxy) ListZones(w http.ResponseWriter, request *http.Reque
 
 func (proxy *PowerDNSProxy) CreateZone(w http.ResponseWriter, request *http.Request, serverID api.ServerId, params api.CreateZoneParams) {
 	requestID := RequestIDFromContext(request.Context())
-	if proxy == nil || proxy.Upstream == nil || proxy.Mutations == nil || proxy.Lifecycle == nil || proxy.AuditFailures == nil || proxy.LifecycleFailures == nil || proxy.UpstreamID == "" || proxy.MutationTimeout <= 0 {
+	if proxy == nil || proxy.Upstream == nil || proxy.Lifecycle == nil || proxy.AuditFailures == nil || proxy.LifecycleFailures == nil || proxy.UpstreamID == "" || proxy.MutationTimeout <= 0 {
 		httpapi.WriteError(w, requestID, httpapi.NewError(httpapi.KindUnavailable, errors.New("zone lifecycle dependency is not configured")))
 		return
 	}
@@ -426,23 +441,33 @@ func (proxy *PowerDNSProxy) CreateZone(w http.ResponseWriter, request *http.Requ
 		httpapi.WriteError(w, requestID, httpapi.NewError(httpapi.KindBadRequest, err))
 		return
 	}
-	if setsMasterTSIGKeys(body) && proxy.rejectManagedTSIGWrite(w, request, "powerdns.zone.create", "powerdns_zone", proxy.requestedZoneTarget(request, body),
-		"create the zone without master_tsig_key_ids, then use PUT "+dansTransferKeysRoute) {
-		return
-	}
 	var requested api.Zone
-	if err := json.Unmarshal(body, &requested); err != nil {
-		httpapi.WriteError(w, requestID, httpapi.NewError(httpapi.KindBadRequest, err))
+	decodeErr := json.Unmarshal(body, &requested)
+	named := decodeErr == nil && requested.Name != nil && *requested.Name != ""
+	if setsMasterTSIGKeys(body) {
+		// The rejection's audit target is the requested zone, like the
+		// creation's, or the collection when the body names no zone.
+		target := proxy.resourceTarget(request)
+		if named {
+			target = proxy.UpstreamID + ":" + *requested.Name
+		}
+		if proxy.rejectManagedTSIGWrite(w, request, "powerdns.zone.create", "powerdns_zone", target,
+			"create the zone without master_tsig_key_ids, then use PUT "+dansTransferKeysRoute) {
+			return
+		}
+	}
+	if decodeErr != nil {
+		httpapi.WriteError(w, requestID, httpapi.NewError(httpapi.KindBadRequest, decodeErr))
 		return
 	}
-	if requested.Name == nil || *requested.Name == "" {
+	if !named {
 		httpapi.WriteError(w, requestID, httpapi.NewError(httpapi.KindInvalidRequest, database.ErrInvalid))
 		return
 	}
 	digest := sha256.Sum256(body)
 	var response *http.Response
 	var responseBody []byte
-	err = proxy.Lifecycle.WithZoneLifecycleLocks(request.Context(), zoneLifetimeLocks(proxy.UpstreamID, *requested.Name), func(lifecycle ZoneLifecycleStore) error {
+	err = proxy.Lifecycle.WithZoneLifecycleLocks(request.Context(), zoneLifetimeLocks(proxy.UpstreamID, *requested.Name, ""), func(lifecycle ZoneLifecycleStore) error {
 		response, responseBody = proxy.createZone(w, request, serverID, params, actor, body, digest[:], *requested.Name, lifecycle)
 		return nil
 	})
@@ -465,7 +490,7 @@ func (proxy *PowerDNSProxy) CreateZone(w http.ResponseWriter, request *http.Requ
 // writes any failure itself and returns no response then.
 func (proxy *PowerDNSProxy) createZone(w http.ResponseWriter, request *http.Request, serverID api.ServerId, params api.CreateZoneParams, actor database.Actor, body, digest []byte, name string, lifecycle ZoneLifecycleStore) (*http.Response, []byte) {
 	requestID := actor.RequestID
-	intent, err := proxy.Mutations.CreateDNSIntent(request.Context(), actor, database.DNSIntentInput{
+	intent, err := lifecycle.CreateDNSIntent(request.Context(), actor, database.DNSIntentInput{
 		Action: "powerdns.zone.create", TargetKind: "powerdns_zone", TargetID: proxy.UpstreamID + ":" + name,
 		RequestDigest: digest, Deadline: mutationDeadline(request.Context(), proxy.MutationTimeout),
 	})
@@ -480,7 +505,7 @@ func (proxy *PowerDNSProxy) createZone(w http.ResponseWriter, request *http.Requ
 	})
 	if err != nil {
 		metadata.SetUpstreamOutcome("transport_error")
-		recordIntentOutcome(request.Context(), proxy.MutationTimeout, proxy.Mutations, proxy.AuditFailures, intent, database.DNSOutcomeInput{Result: "unknown", ResponseClass: "transport_error"})
+		recordIntentOutcome(request.Context(), proxy.MutationTimeout, lifecycle, proxy.AuditFailures, intent, database.DNSOutcomeInput{Result: "unknown", ResponseClass: "transport_error"})
 		httpapi.WriteError(w, requestID, err)
 		return nil, nil
 	}
@@ -514,7 +539,7 @@ func (proxy *PowerDNSProxy) createZone(w http.ResponseWriter, request *http.Requ
 		}
 	}
 	responseDigest := sha256.Sum256(responseBody)
-	recordIntentOutcome(request.Context(), proxy.MutationTimeout, proxy.Mutations, proxy.AuditFailures, intent, database.DNSOutcomeInput{
+	recordIntentOutcome(request.Context(), proxy.MutationTimeout, lifecycle, proxy.AuditFailures, intent, database.DNSOutcomeInput{
 		Result: result, ResponseClass: responseClass, ResponseCode: &response.StatusCode, ResponseDigest: responseDigest[:],
 	})
 	return response, responseBody
@@ -537,7 +562,7 @@ func (proxy *PowerDNSProxy) DeleteZone(w http.ResponseWriter, request *http.Requ
 	// The zone's TSIG lock is held until PowerDNS answers and the outcome is
 	// recorded, so a transfer-key change on the zone waits and then finds it
 	// gone instead of running between the deletion and its record.
-	err := proxy.Lifecycle.WithZoneLifecycleLocks(request.Context(), zoneLifetimeLocks(proxy.UpstreamID, string(zoneID)), func(lifecycle ZoneLifecycleStore) error {
+	err := proxy.Lifecycle.WithZoneLifecycleLocks(request.Context(), zoneLifetimeLocks(proxy.UpstreamID, "", string(zoneID)), func(lifecycle ZoneLifecycleStore) error {
 		plan, err := lifecycle.PrepareZoneDeletionByUpstreamZoneID(request.Context(), actor, database.ZoneDeletionByUpstreamInput{
 			Upstream: proxy.UpstreamID, PowerDNSZoneID: string(zoneID), RequestDigest: digest[:],
 			Deadline: mutationDeadline(request.Context(), proxy.MutationTimeout),

@@ -372,7 +372,7 @@ func TestPowerDNSProxyCreatesBindingForObservedCreatedZone(t *testing.T) {
 	t.Parallel()
 
 	mutations := &recordingMutationStore{}
-	lifecycle := &recordingZoneLifecycle{}
+	lifecycle := &recordingZoneLifecycle{mutations: mutations}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
@@ -384,7 +384,7 @@ func TestPowerDNSProxyCreatesBindingForObservedCreatedZone(t *testing.T) {
 		t.Fatalf("construct upstream client: %v", err)
 	}
 	proxy := &PowerDNSProxy{
-		Upstream: client, Mutations: mutations, Lifecycle: lifecycle,
+		Upstream: client, Mutations: &recordingMutationStore{}, Lifecycle: lifecycle,
 		AuditFailures: &recordingAuditFailureReporter{}, LifecycleFailures: &recordingAuditFailureReporter{},
 		UpstreamID: "primary", MutationTimeout: time.Second,
 	}
@@ -504,10 +504,10 @@ func TestPowerDNSProxyPreservesCreatedZoneResponseAndLatchesBindingFailure(t *te
 				t.Fatalf("construct upstream client: %v", err)
 			}
 			mutations := &recordingMutationStore{}
-			lifecycle := &recordingZoneLifecycle{bindErr: test.bindError}
+			lifecycle := &recordingZoneLifecycle{bindErr: test.bindError, mutations: mutations}
 			failures := &recordingAuditFailureReporter{}
 			proxy := &PowerDNSProxy{
-				Upstream: client, Mutations: mutations, Lifecycle: lifecycle,
+				Upstream: client, Mutations: &recordingMutationStore{}, Lifecycle: lifecycle,
 				AuditFailures: failures, LifecycleFailures: failures,
 				UpstreamID: "primary", MutationTimeout: time.Second,
 			}
@@ -692,6 +692,26 @@ type recordingZoneLifecycle struct {
 	outcomes        []database.ZoneDeletionOutcomeInput
 	outcomeRecorded chan struct{}
 	outcomeOnce     sync.Once
+	// mutations records the creation intents and outcomes made through the
+	// lifecycle store.
+	mutations *recordingMutationStore
+}
+
+func (lifecycle *recordingZoneLifecycle) intentStore() *recordingMutationStore {
+	lifecycle.mu.Lock()
+	defer lifecycle.mu.Unlock()
+	if lifecycle.mutations == nil {
+		lifecycle.mutations = &recordingMutationStore{}
+	}
+	return lifecycle.mutations
+}
+
+func (lifecycle *recordingZoneLifecycle) CreateDNSIntent(ctx context.Context, actor database.Actor, input database.DNSIntentInput) (database.DNSIntent, error) {
+	return lifecycle.intentStore().CreateDNSIntent(ctx, actor, input)
+}
+
+func (lifecycle *recordingZoneLifecycle) RecordDNSOutcome(ctx context.Context, input database.DNSOutcomeInput) (database.DNSOutcome, error) {
+	return lifecycle.intentStore().RecordDNSOutcome(ctx, input)
 }
 
 func (lifecycle *recordingZoneLifecycle) BindCreatedZone(_ context.Context, _ database.Actor, input database.ZoneBindingInput) (database.ZoneBinding, error) {
@@ -809,9 +829,10 @@ func TestPowerDNSProxyZoneLifecycleHoldsTheZoneLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	unlocked := &recordingMutationStore{}
 	send := func(lifecycle *recordingZoneLifecycle, method string) *httptest.ResponseRecorder {
 		proxy := &PowerDNSProxy{
-			Upstream: client, Mutations: &recordingMutationStore{}, Lifecycle: lifecycle,
+			Upstream: client, Mutations: unlocked, Lifecycle: lifecycle,
 			AuditFailures: &recordingAuditFailureReporter{}, LifecycleFailures: &recordingAuditFailureReporter{},
 			UpstreamID: "primary", MutationTimeout: time.Second,
 		}
@@ -835,6 +856,16 @@ func TestPowerDNSProxyZoneLifecycleHoldsTheZoneLock(t *testing.T) {
 		if len(lifecycle.locks) != 1 || !slices.Equal(lifecycle.locks[0], want) {
 			t.Errorf("%s locks = %v, want %v", method, lifecycle.locks, want)
 		}
+		if method == http.MethodPost {
+			if intents, outcomes := lifecycle.intentStore().snapshot(); len(intents) != 1 || len(outcomes) != 1 {
+				t.Errorf("creation intents %v and outcomes %v on the locked store, want one each", intents, outcomes)
+			}
+		}
+	}
+	// Every store call of a zone change uses the connection holding its lock,
+	// so it never needs a second one from the pool.
+	if intents, outcomes := unlocked.snapshot(); len(intents) != 0 || len(outcomes) != 0 {
+		t.Errorf("intents %v and outcomes %v outside the lock", intents, outcomes)
 	}
 	calls := upstreamCalls.Load()
 	for _, method := range []string{http.MethodPost, http.MethodDelete} {

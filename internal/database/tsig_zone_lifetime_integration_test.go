@@ -270,3 +270,58 @@ func TestStoreZoneLocksHoldOnlyTheZone(t *testing.T) {
 		t.Errorf("transfer-key change after release error = %v", err)
 	}
 }
+
+// A zone name is taken literally, so a name containing =XX forgets only its
+// own attachments, and the root zone's attachments end with it.
+func TestStoreZoneLifetimeTreatsNamesLiterally(t *testing.T) {
+	t.Parallel()
+	conn, _, _ := newTestSchema(t)
+	if err := Migrate(t.Context(), conn); err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(conn)
+	operator := insertTestOperator(t, conn, "624")
+	mode, _, err := store.SwitchTSIGMode(t.Context(), operator, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _, _, err := store.CreateTSIGManagedKey(t.Context(), operator, tsigTestKey(mode.Epoch, "xfr.example."), tsigTestIntent("dans.tsig_key.create", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, zone := range []string{".", "my_zone.literal.test.", "my=5fzone.literal.test."} {
+		if err := store.RecordTSIGManagedAttachment(t.Context(), operator, key, zone); err != nil {
+			t.Fatalf("RecordTSIGManagedAttachment(%s) error = %v", zone, err)
+		}
+	}
+	attached := func() string {
+		t.Helper()
+		rows, err := store.ListTSIGManagedAttachments(t.Context(), operator, "primary", mode.Epoch, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var zones []string
+		for _, row := range rows {
+			zones = append(zones, row.ZoneName)
+		}
+		return strings.Join(zones, ",")
+	}
+
+	if _, err := store.BindCreatedZone(t.Context(), operator, ZoneBindingInput{
+		Upstream: "primary", PowerDNSZoneID: "my=3D5fzone.literal.test.", ZoneName: "my=5fzone.literal.test.",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := attached(); got != ".,my_zone.literal.test." {
+		t.Errorf("attachments after creating my=5fzone = %q, want my_zone's kept", got)
+	}
+
+	if _, err := store.PrepareZoneDeletionByUpstreamZoneID(t.Context(), operator, ZoneDeletionByUpstreamInput{
+		Upstream: "primary", PowerDNSZoneID: "=2E", RequestDigest: bytes.Repeat([]byte{0x27}, 32), Deadline: time.Now().Add(time.Minute),
+	}); err != nil {
+		t.Fatalf("PrepareZoneDeletionByUpstreamZoneID(root) error = %v", err)
+	}
+	if got := attached(); got != "my_zone.literal.test." {
+		t.Errorf("attachments after deleting the root zone = %q", got)
+	}
+}
