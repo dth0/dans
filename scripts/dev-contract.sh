@@ -38,6 +38,8 @@ grep -Fq 'FROM --platform=$BUILDPLATFORM ${GOLANG_IMAGE} AS build' "$dockerfile"
 go_version=$(sed -n 's/^ARG GO_VERSION=//p' "$dockerfile")
 default_go_image=$(sed -n 's/^ARG GOLANG_IMAGE=//p' "$dockerfile" | sed "s/\${GO_VERSION}/$go_version/g")
 default_node_image=$(sed -n 's/^ARG NODE_IMAGE=//p' "$dockerfile")
+default_dockerfile_image=$(sed -n '1s/^# syntax=//p' "$dockerfile")
+[ -n "$default_dockerfile_image" ] || fail "the Dockerfile syntax image is missing"
 [ -n "$default_go_image" ] || fail "the Go builder default image is missing"
 [ -n "$default_node_image" ] || fail "the frontend default image is missing"
 
@@ -45,19 +47,21 @@ check_build_images() {
 	config=$(docker compose --env-file /dev/null --file "$compose" config) || fail "Compose configuration is invalid"
 	printf '%s\n' "$config" | grep -Fxq "        GOLANG_IMAGE: $1" || fail "Compose does not pass the expected Go builder image"
 	printf '%s\n' "$config" | grep -Fxq "        NODE_IMAGE: $2" || fail "Compose does not pass the expected frontend image"
+	printf '%s\n' "$config" | grep -Fxq "        BUILDKIT_SYNTAX: $3" || fail "Compose does not pass the expected Dockerfile syntax image"
 }
 
 (
-	unset GOLANG_IMAGE NODE_IMAGE
-	check_build_images "$default_go_image" "$default_node_image"
+	unset GOLANG_IMAGE NODE_IMAGE DOCKERFILE_IMAGE
+	check_build_images "$default_go_image" "$default_node_image" "$default_dockerfile_image"
 )
 (
-	export GOLANG_IMAGE= NODE_IMAGE=
-	check_build_images "$default_go_image" "$default_node_image"
+	export GOLANG_IMAGE= NODE_IMAGE= DOCKERFILE_IMAGE=
+	check_build_images "$default_go_image" "$default_node_image" "$default_dockerfile_image"
 )
 (
 	export GOLANG_IMAGE=registry.example.test/golang:custom NODE_IMAGE=registry.example.test/node:custom
-	check_build_images "$GOLANG_IMAGE" "$NODE_IMAGE"
+	export DOCKERFILE_IMAGE=registry.example.test/docker/dockerfile:custom
+	check_build_images "$GOLANG_IMAGE" "$NODE_IMAGE" "$DOCKERFILE_IMAGE"
 )
 
 grep -Fq '127.0.0.1:${DANS_DEV_HTTP_PORT:-8080}:8080' "$compose" || fail "DANS is not loopback-bound with an overridable port"

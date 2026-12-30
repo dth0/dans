@@ -53,8 +53,11 @@ To use mirrored or custom dependency images, export these variables before runni
 | CLI tools | `CLI_IMAGE` | `busybox:1.37.0-musl` |
 | Go builder | `GOLANG_IMAGE` | `golang:1.26.11-alpine` (digest-pinned) |
 | Frontend builder | `NODE_IMAGE` | `node:24-alpine` |
+| Dockerfile frontend | `DOCKERFILE_IMAGE` | `docker/dockerfile:1` |
 
-The root Compose stack uses each override when it is nonempty; unset or empty variables use the default image. It passes `GOLANG_IMAGE` and `NODE_IMAGE` as Docker build arguments for the Go and frontend stages. DANS still builds locally from this checkout with a checkout-scoped image tag. Direct Docker builds can use the same overrides with `--build-arg`.
+The root Compose stack uses each override when it is nonempty; unset or empty variables use the default image. DANS still builds locally from this checkout with a checkout-scoped image tag.
+
+Compose passes `GOLANG_IMAGE` and `NODE_IMAGE` as build arguments with the same names. It passes `DOCKERFILE_IMAGE` as `BUILDKIT_SYNTAX` to override the Dockerfile's `# syntax` directive. For example, run `DOCKERFILE_IMAGE=registry.example.com/docker/dockerfile:1 make up`. For a direct build, use `docker build --build-arg BUILDKIT_SYNTAX=registry.example.com/docker/dockerfile:1 .`.
 
 Compose does not load `.envrc` automatically. If it contains your overrides, review the file before authorizing it with `direnv allow`, then run stack commands through direnv:
 
