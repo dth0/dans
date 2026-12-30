@@ -49,7 +49,7 @@ func benchmarkPostgresApplication(b testing.TB, denied bool) (http.Handler, *pgx
 	if err != nil {
 		b.Fatal(err)
 	}
-	handler := benchmarkApplication(b, ApplicationConfig{Upstream: client, Authenticator: database.NewStore(pools.Authentication), Schema: func(ctx context.Context) error { return database.CheckRuntimeCompatibility(ctx, pools.Requests) }, DANS: operations, Mutations: store, Lifecycle: store, Denials: store, AuditFailures: failures, LifecycleFailures: failures})
+	handler := benchmarkApplication(b, ApplicationConfig{Upstream: client, Authenticator: database.NewStore(pools.Authentication), Schema: func(ctx context.Context) error { return database.CheckRuntimeCompatibility(ctx, pools.Requests) }, DANS: operations, Mutations: store, Lifecycle: DatabaseZoneLifecycle{store}, Denials: store, AuditFailures: failures, LifecycleFailures: failures})
 	return handler, conn, pools, calls
 }
 

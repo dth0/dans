@@ -80,6 +80,13 @@
 - [x] 13.4 Make the progress fields of `TSIGKeyDeleteFailed` and the new `TSIGResyncFailed` optional and use them for every `409`, `502`, `503`, and `504` of delete and both resyncs; verify with a contract test validating real handler responses against the embedded OpenAPI document.
 - [x] 13.5 Update `docs/api.md` and rerun the final verification; record results in `verification.md`.
 
+## 14. Maintainer's second review (PR #22)
+
+- [x] 14.1 Forget a created zone's recorded attachments even when one matching active binding already exists; verify with a PostgreSQL test and an application test that creates a zone through DANS, attaches a key, removes the zone directly upstream, creates it again through DANS, and resyncs with no write.
+- [x] 14.2 Hold the zone's TSIG lock, without the mode lock, around PowerDNS-compatible zone creation and deletion and the deletion retry, through the outcome, with `503` and nothing sent when the lock wait ends; verify with application tests for an attach during a creation and during a deletion, a PostgreSQL lock-scope test, and unit tests for the lock keys and the `503`.
+- [x] 14.3 Make a key deletion lock every zone that records an attachment of the key and refuse with `409` when one appears before its locks are held; verify with a handler test for both cases and an application test where PowerDNS rejects a key deletion while a zone deletion waits.
+- [x] 14.4 Update the spec delta, `docs/api.md`, and `verification.md`, and rerun the final verification.
+
 ## Workflow follow-up
 
 - Archive the change after the project's review requirements are satisfied.

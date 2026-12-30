@@ -104,9 +104,10 @@ func tsigStopStatus(err error, unknown bool) int {
 
 // deleteKey detaches the key from every zone listing it, one audited write
 // per zone, then deletes it upstream and removes its records. It stops at the
-// first failure and reports which zones were detached. The zones are found
-// before locking, so their locks can be taken after the key's; a zone that
-// starts listing the key before the locks are held refuses the deletion.
+// first failure and reports which zones were detached. The zones listing or
+// recording the key are found before locking, so their locks can be taken
+// after the key's; a zone that starts listing or recording the key before the
+// locks are held refuses the deletion.
 func (h *TSIGHandler) deleteKey(ctx context.Context, serverID, rawID string) (api.TSIGKeyDeleted, *tsigDeleteFailure, error) {
 	actor, name, err := h.managedKey(ctx, serverID, rawID)
 	if err != nil {
@@ -116,8 +117,22 @@ func (h *TSIGHandler) deleteKey(ctx context.Context, serverID, rawID string) (ap
 	if err != nil {
 		return api.TSIGKeyDeleted{}, nil, err
 	}
-	locked := make(map[string]bool, len(references))
-	zoneNames := make([]string, 0, len(references))
+	// Zones that record an attachment of the key are locked too, even when
+	// PowerDNS no longer lists it there: if PowerDNS rejects the deletion, the
+	// undo restores those attachments, so the zone must not end its lifetime
+	// in between.
+	recorded, err := h.recordedKeyZones(ctx, h.store, actor, actor.TSIGEpoch, name)
+	if err != nil {
+		return api.TSIGKeyDeleted{}, nil, err
+	}
+	locked := make(map[string]bool, len(references)+len(recorded))
+	zoneNames := make([]string, 0, len(references)+len(recorded))
+	for _, zoneName := range recorded {
+		if !locked[zoneName] {
+			locked[zoneName] = true
+			zoneNames = append(zoneNames, zoneName)
+		}
+	}
 	for _, reference := range references {
 		zoneName := tsigZoneLockName(reference.Id)
 		if !locked[zoneName] {
@@ -147,10 +162,16 @@ func (h *TSIGHandler) deleteKey(ctx context.Context, serverID, rawID string) (ap
 		if !managed && !upstreamKey && len(references) == 0 {
 			return database.ErrNotFound
 		}
+		recorded, err := h.recordedKeyZones(ctx, store, actor, epoch, name)
+		if err != nil {
+			return err
+		}
+		attachedElsewhere := slices.ContainsFunc(recorded, func(zoneName string) bool { return !locked[zoneName] })
 		for _, reference := range references {
-			if !locked[tsigZoneLockName(reference.Id)] {
-				return httpapi.NewDetailedError(httpapi.KindConflict, database.ErrConflict, "the key was attached to another zone meanwhile; retry")
-			}
+			attachedElsewhere = attachedElsewhere || !locked[tsigZoneLockName(reference.Id)]
+		}
+		if attachedElsewhere {
+			return httpapi.NewDetailedError(httpapi.KindConflict, database.ErrConflict, "the key was attached to another zone meanwhile; retry")
 		}
 		detached := []api.TSIGZoneReference{}
 		stop := func(err error, unknown bool, failed ...api.TSIGZoneReference) error {
@@ -230,6 +251,22 @@ func (h *TSIGHandler) deleteKey(ctx context.Context, serverID, rawID string) (ap
 	}
 	AccessMetadataFromContext(ctx).SetResourceID(id)
 	return deleted, nil, nil
+}
+
+// recordedKeyZones returns the zones that record an attachment of the key in
+// epoch.
+func (h *TSIGHandler) recordedKeyZones(ctx context.Context, store TSIGStore, actor database.Actor, epoch int64, name string) ([]string, error) {
+	attachments, err := store.ListTSIGManagedAttachments(ctx, actor, h.upstreamID, epoch, "")
+	if err != nil {
+		return nil, err
+	}
+	zones := []string{}
+	for _, attachment := range attachments {
+		if attachment.KeyName == name && !slices.Contains(zones, attachment.ZoneName) {
+			zones = append(zones, attachment.ZoneName)
+		}
+	}
+	return zones, nil
 }
 
 // tsigFailureText is the public description of an error that stopped a

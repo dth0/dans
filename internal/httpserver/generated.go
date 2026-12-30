@@ -35,7 +35,7 @@ func NewDANSOperations(config GeneratedConfig) (DANSOperations, error) {
 	if err != nil {
 		return nil, err
 	}
-	zone, err := NewZoneHandler(config.Store, config.Upstream, config.UpstreamID, config.MutationTimeout, config.AuditFailures, tsig)
+	zone, err := NewZoneHandler(databaseZoneStore{config.Store}, config.Upstream, config.UpstreamID, config.MutationTimeout, config.AuditFailures, tsig)
 	if err != nil {
 		return nil, err
 	}

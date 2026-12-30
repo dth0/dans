@@ -32,6 +32,54 @@ type ZoneManagementStore interface {
 	PrepareZoneDeletionRetry(context.Context, database.Actor, database.ZoneDeletionInput) (database.ZoneDeletionPlan, error)
 	RecordZoneDeletionOutcome(context.Context, database.ZoneDeletionPlan, database.ZoneDeletionOutcomeInput) (database.DNSOutcome, error)
 	RebindZoneBinding(context.Context, database.Actor, string, database.ZoneBindingInput) (database.ZoneBinding, error)
+	// WithZoneManagementLocks runs fn while holding zone TSIG locks across
+	// every API instance. fn makes its calls through the store it receives.
+	WithZoneManagementLocks(context.Context, []database.TSIGLock, func(ZoneManagementStore) error) error
+}
+
+// databaseZoneStore runs each locked zone deletion on the connection holding
+// the zone's locks. Like DatabaseZoneLifecycle, it forwards only the
+// interface's methods.
+type databaseZoneStore struct{ Store *database.Store }
+
+func (store databaseZoneStore) EnsureZoneBinding(ctx context.Context, actor database.Actor, input database.ZoneBindingInput) (database.ZoneBinding, error) {
+	return store.Store.EnsureZoneBinding(ctx, actor, input)
+}
+
+func (store databaseZoneStore) GetZoneBindingRecovery(ctx context.Context, actor database.Actor, id string) (database.ZoneBindingRecovery, error) {
+	return store.Store.GetZoneBindingRecovery(ctx, actor, id)
+}
+
+func (store databaseZoneStore) GetZoneBinding(ctx context.Context, actor database.Actor, id string) (database.ZoneBinding, error) {
+	return store.Store.GetZoneBinding(ctx, actor, id)
+}
+
+func (store databaseZoneStore) ListZoneBindings(ctx context.Context, actor database.Actor, options database.ZoneBindingListOptions) (database.ZoneBindingPage, error) {
+	return store.Store.ListZoneBindings(ctx, actor, options)
+}
+
+func (store databaseZoneStore) ObserveZoneBinding(ctx context.Context, actor database.Actor, input database.ZoneObservationInput) (database.ZoneObservation, error) {
+	return store.Store.ObserveZoneBinding(ctx, actor, input)
+}
+
+func (store databaseZoneStore) ConfirmZoneBindingAbsent(ctx context.Context, actor database.Actor, id string) (database.ZoneBinding, error) {
+	return store.Store.ConfirmZoneBindingAbsent(ctx, actor, id)
+}
+
+func (store databaseZoneStore) PrepareZoneDeletionRetry(ctx context.Context, actor database.Actor, input database.ZoneDeletionInput) (database.ZoneDeletionPlan, error) {
+	return store.Store.PrepareZoneDeletionRetry(ctx, actor, input)
+}
+
+func (store databaseZoneStore) RecordZoneDeletionOutcome(ctx context.Context, plan database.ZoneDeletionPlan, input database.ZoneDeletionOutcomeInput) (database.DNSOutcome, error) {
+	return store.Store.RecordZoneDeletionOutcome(ctx, plan, input)
+}
+
+func (store databaseZoneStore) RebindZoneBinding(ctx context.Context, actor database.Actor, id string, input database.ZoneBindingInput) (database.ZoneBinding, error) {
+	return store.Store.RebindZoneBinding(ctx, actor, id, input)
+}
+
+func (store databaseZoneStore) WithZoneManagementLocks(ctx context.Context, locks []database.TSIGLock, fn func(ZoneManagementStore) error) error {
+	return store.Store.WithTSIGZoneLocks(ctx, locks, func(locked *database.Store) error { return fn(databaseZoneStore{locked}) })
 }
 
 // ZoneHandler overrides zone-binding and reconciliation operations and
@@ -217,26 +265,41 @@ func (handler *ZoneHandler) RebindZoneBinding(ctx context.Context, request api.R
 }
 
 func (handler *ZoneHandler) RetryZoneBindingDeletion(ctx context.Context, request api.RetryZoneBindingDeletionRequestObject) (api.RetryZoneBindingDeletionResponseObject, error) {
-	actor, err := requestActor(ctx)
+	actor, binding, err := handler.bindingForAction(ctx, request.ZoneBindingId.String())
 	if err != nil {
 		return retryZoneBindingDeletionFailure(err), nil
 	}
 	digest := sha256.Sum256(nil)
-	plan, err := handler.store.PrepareZoneDeletionRetry(ctx, actor, database.ZoneDeletionInput{
-		BindingID: request.ZoneBindingId.String(), RequestDigest: digest[:], Deadline: mutationDeadline(ctx, handler.timeout),
+	var plan database.ZoneDeletionPlan
+	var result database.ZoneDeletionResult
+	// As for a PowerDNS-compatible deletion, the zone's TSIG lock is held
+	// until the outcome is recorded.
+	err = handler.store.WithZoneManagementLocks(ctx, zoneLifetimeLocks(binding.Upstream, binding.ZoneName, binding.PowerDNSZoneID), func(store ZoneManagementStore) error {
+		var err error
+		plan, err = store.PrepareZoneDeletionRetry(ctx, actor, database.ZoneDeletionInput{
+			BindingID: request.ZoneBindingId.String(), RequestDigest: digest[:], Deadline: mutationDeadline(ctx, handler.timeout),
+		})
+		if err != nil {
+			return err
+		}
+		deletion := zoneDeletion{
+			upstream: handler.upstream, recordOutcome: store.RecordZoneDeletionOutcome,
+			timeout: handler.timeout, auditFailures: handler.auditFailures,
+		}
+		response, deleted, err := deletion.execute(ctx, api.ServerId("localhost"), plan)
+		if err != nil {
+			return err
+		}
+		result = deleted
+		_ = response.Body.Close()
+		return nil
 	})
+	if errors.Is(err, database.ErrTSIGLockUnavailable) {
+		err = zoneLockError(err)
+	}
 	if err != nil {
 		return retryZoneBindingDeletionFailure(err), nil
 	}
-	deletion := zoneDeletion{
-		upstream: handler.upstream, recordOutcome: handler.store.RecordZoneDeletionOutcome,
-		timeout: handler.timeout, auditFailures: handler.auditFailures,
-	}
-	response, result, err := deletion.execute(ctx, api.ServerId("localhost"), plan)
-	if err != nil {
-		return retryZoneBindingDeletionFailure(err), nil
-	}
-	defer response.Body.Close()
 	if result == database.ZoneDeletionDeleted || result == database.ZoneDeletionNotFound {
 		AccessMetadataFromContext(ctx).SetResourceID(plan.Binding.ID)
 		return api.RetryZoneBindingDeletion204Response{}, nil

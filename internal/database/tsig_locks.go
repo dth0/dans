@@ -70,6 +70,20 @@ func (s *Store) WithTSIGModeSwitchLock(ctx context.Context, fn func(*Store) erro
 	return s.withAdvisoryLocks(ctx, []heldTSIGLock{{key: TSIGModeLock}}, fn)
 }
 
+// WithTSIGZoneLocks runs fn while holding zone locks, without the mode lock,
+// on one pooled connection, like WithTSIGLocks. Zone creation and deletion
+// hold them while PowerDNS changes the zone, so no transfer-key change on the
+// zone runs between the upstream change and its record in DANS. They take
+// these locks before any zone binding lock; fn's transactions may take the
+// same zone locks again, which succeeds at once on this session.
+func (s *Store) WithTSIGZoneLocks(ctx context.Context, locks []TSIGLock, fn func(*Store) error) error {
+	held := make([]heldTSIGLock, 0, len(locks))
+	for _, lock := range locks {
+		held = append(held, heldTSIGLock{key: lock})
+	}
+	return s.withAdvisoryLocks(ctx, held, fn)
+}
+
 func (s *Store) withAdvisoryLocks(ctx context.Context, locks []heldTSIGLock, fn func(*Store) error) error {
 	pool, ok := s.db.(interface {
 		Acquire(context.Context) (*pgxpool.Conn, error)

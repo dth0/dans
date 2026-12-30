@@ -30,7 +30,7 @@ func managementApplication(t *testing.T, store *database.Store) *httptest.Server
 	if err != nil {
 		t.Fatal(err)
 	}
-	app := benchmarkApplication(t, ApplicationConfig{Upstream: upstreamClient, Authenticator: store, Schema: func(context.Context) error { return nil }, DANS: operations, Mutations: store, Lifecycle: store, Denials: store, BrowserSessions: &BrowserSessions{Store: store, DevelopmentHTTP: true}})
+	app := benchmarkApplication(t, ApplicationConfig{Upstream: upstreamClient, Authenticator: store, Schema: func(context.Context) error { return nil }, DANS: operations, Mutations: store, Lifecycle: DatabaseZoneLifecycle{store}, Denials: store, BrowserSessions: &BrowserSessions{Store: store, DevelopmentHTTP: true}})
 	server := httptest.NewServer(app)
 	t.Cleanup(server.Close)
 	return server

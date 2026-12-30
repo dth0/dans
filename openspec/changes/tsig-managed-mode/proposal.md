@@ -35,7 +35,7 @@ None.
 ## Impact
 
 - **Code:** `internal/httpserver` (TSIG handler, passthrough classification for the PowerDNS routes), `internal/database` (new tables and migration, runtime grants), `internal/cli`, `web/src` (TSIG views), and the OpenAPI overlay and access classes.
-- **API:** new mode, resync, drift, and rotate routes under `/api/v1/dans/servers/{server_id}`. Existing DANS TSIG routes change behavior by mode. PowerDNS-compatible writes gain a mode-dependent rejection.
+- **API:** new mode, resync, drift, and rotate routes under `/api/v1/dans/servers/{server_id}`. Existing DANS TSIG routes change behavior by mode. PowerDNS-compatible writes gain a mode-dependent rejection. PowerDNS-compatible zone creation and deletion wait for a DANS transfer-key change on the zone, and return `503` when it holds the zone past the database lock wait.
 - **Data:** a new migration for the mode, keys with secrets, and attachments. `tsig_key_descriptions` is retired.
 - **Security and operations:** database backups and the restore rehearsal will hold live TSIG secrets. Logs, audit records, and audit export must still exclude them.
 - **Docs:** `CONTEXT.md`, a new ADR on the secret-storage reversal, `docs/api.md`, `docs/cli.md`, `docs/frontend.md`, and the operations runbooks.

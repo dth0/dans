@@ -127,7 +127,7 @@ func (runtime *RuntimeServer) Serve(ctx context.Context, config ServeConfig) err
 		Upstream:          upstreamClient,
 		DANS:              dans,
 		Mutations:         store,
-		Lifecycle:         store,
+		Lifecycle:         httpserver.DatabaseZoneLifecycle{Store: store},
 		Denials:           store,
 		AuditFailures:     auditHealth,
 		LifecycleFailures: auditHealth,

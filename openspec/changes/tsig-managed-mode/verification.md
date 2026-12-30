@@ -1,6 +1,6 @@
 # Verification
 
-Verified on 2026-12-28, and again on 2026-12-29 after three rounds of code review fixes and the maintainer's review of [PR #22](https://github.com/ncode/dans/pull/22) (see [Review fixes](#review-fixes)), on macOS (Apple M4 Max) against the uncommitted working tree on top of `main` at `0a78d82`. The Docker integration gate ran in the native-Linux Debian 13 (trixie) arm64 `ghbuilder` Lima VM (4 vCPUs, 8 GiB, Docker 26.1.5 with Compose 2.26.1), which mounts the same working tree and pulls the pinned images from their registries.
+Verified on 2026-12-28, and again on 2026-12-29 after three rounds of code review fixes and the maintainer's review of [PR #22](https://github.com/ncode/dans/pull/22) (see [Review fixes](#review-fixes)), and on 2026-12-30 after the maintainer's second review, on macOS (Apple M4 Max) against the uncommitted working tree (on top of `main` at `0a78d82`, then on top of this branch's `803c8ec`). The Docker integration gate ran in the native-Linux Debian 13 (trixie) arm64 `ghbuilder` Lima VM (4 vCPUs, 8 GiB, Docker 26.1.5 with Compose 2.26.1), which mounts the same working tree and pulls the pinned images from their registries.
 
 ## Footprint
 
@@ -8,10 +8,10 @@ Verified on 2026-12-28, and again on 2026-12-29 after three rounds of code revie
 
 | Linux executable | Before (`0a78d82`) | After | Change | Budget |
 | --- | --- | --- | --- | --- |
-| amd64 | 24,645,756 | 25,178,236 | +532,480 | 26,214,400 |
+| amd64 | 24,645,756 | 25,219,196 | +573,440 | 26,214,400 |
 | arm64 | 23,003,260 | 23,462,012 | +458,752 | 26,214,400 |
 
-The fixes for the maintainer's review took the amd64 executable to 25,178,236 bytes, 12,412 bytes over the previous 24 MiB (25,165,824-byte) ceiling. This change raises the executable ceiling to 25 MiB (26,214,400 bytes) in `scripts/footprint.sh`, its tests, and the `performance-resource-baseline` delta. The 26 MiB root filesystem ceiling is unchanged, so the image allowance beyond the executable ceiling shrinks from 2 MiB to 1 MiB. The amd64 executable now has 1,036,164 bytes of headroom.
+The fixes for the maintainer's first review took the amd64 executable to 25,178,236 bytes, 12,412 bytes over the previous 24 MiB (25,165,824-byte) ceiling, and the second review's fixes add 40,960 bytes (the arm64 executable is unchanged). This change raises the executable ceiling to 25 MiB (26,214,400 bytes) in `scripts/footprint.sh`, its tests, and the `performance-resource-baseline` delta. The 26 MiB root filesystem ceiling is unchanged, so the image allowance beyond the executable ceiling shrinks from 2 MiB to 1 MiB. The amd64 executable now has 995,204 bytes of headroom. The zone-lock store adapters forward only their interfaces' methods; an earlier draft embedded the database store, which made the linker keep wrappers for most of its methods and added 184,320 bytes.
 
 The integration gate measured the arm64 OCI root filesystem at 23,378,661 bytes on both PostgreSQL legs, against the 27,262,976-byte budget. `scripts/oci-smoke.sh` was not run separately for linux/amd64.
 
@@ -19,8 +19,8 @@ Ready-idle VmRSS in the VM, the highest of five samples per instance, against th
 
 | Leg | dans-a | dans-b |
 | --- | --- | --- |
-| pg16 | 30,788 KiB | 30,376 KiB |
-| pg18 | 28,976 KiB | 29,856 KiB |
+| pg16 | 33,160 KiB | 32,312 KiB |
+| pg18 | 31,900 KiB | 32,268 KiB |
 
 ## Review fixes
 
@@ -45,19 +45,26 @@ The third review led to these changes:
 - Reveal checks that the key is managed in the same transaction as its audit event, so an unmanaged or unknown key returns `404` without a `dans.tsig_key.reveal` event.
 - The console's delete dialog says a key no longer exists after a `404`, and rotation reloads the key list.
 
-The maintainer's review of PR #22 led to these changes:
+The maintainer's first review of PR #22 led to these changes:
 
 - Recorded attachments end with their zone. Deleting a zone through DANS (bound, unbound, or retried) forgets its attachments in the transaction that records the deletion, and creating a zone through DANS forgets attachments left under its name. Both take the zone's TSIG lock for the transaction and record `dans.zone_transfer_key.forget`. Before this, deleting and recreating a zone let a resync push the old zone's keys to the new one. A new application test reproduced that (three metadata `PUT`s from resync) and passes now. Zones deleted and recreated directly in PowerDNS remain a documented limitation.
 - A managed change that gets the mode lock after the mode was turned off and on again since its snapshot returns `409` without writing, so a delete that scanned zones before the cycle can no longer detach a same-named key of the new epoch.
 - A commit error other than a reported rollback is now `504` ("DANS could not confirm whether it stored this change; nothing was sent to PowerDNS…") instead of a definite `503`. The console shows the server's detail for this case.
 - `TSIGKeyDeleteFailed` makes `detached` and `failed` optional, and the new `TSIGResyncFailed` makes `applied` and `failed` optional. Every `409`, `502`, `503`, and `504` of delete and both resyncs uses them, and a contract test validates 21 real handler responses against the embedded OpenAPI document.
 
+The maintainer's second review led to these changes:
+
+- Creating a zone through DANS forgets the attachments left under its name even when the zone's binding is still active. Before, a matching active binding returned before the cleanup, so a zone DANS created, that was then deleted directly in PowerDNS and created again through DANS, kept the old zone's attachments. The zone-lifetime application test and the store test now cover that sequence.
+- PowerDNS-compatible zone creation and deletion, and the zone-binding deletion retry, hold the zone's TSIG lock from before the PowerDNS request until DANS records the outcome. A transfer-key change on the zone waits for them, so an attach can no longer land between the PowerDNS create and the binding that clears old attachments, or between a deletion and its record. A lock held past the database lock wait returns `503` ("a transfer-key change on this zone is in progress; retry later"). Application tests hold the PowerDNS create or delete, see the attach wait on that zone's lock in `pg_locks`, and then check that the attach stays recorded on the new zone with empty drift and a resync that writes nothing, or returns `404` for the deleted zone with nothing recorded.
+- Key deletion also locks the zones where DANS records an attachment of the key, not only the zones where PowerDNS lists it, because a rejected deletion's undo restores those attachments. It checks both lists again under the locks and returns `409` if the key reached another zone meanwhile. An application test holds a key deletion that PowerDNS rejects on a zone whose upstream value was removed, sees the zone deletion wait, and finds nothing recorded or pushed afterwards. Because an attach that records first now has its zone locked by the delete, a delete racing an attach waits and detaches the key instead of returning `409`; the race tests were updated.
+- Each new test fails with its fix disabled, and the 503 mapping and the lock sets are covered by handler and proxy tests.
+
 ## Results
 
 | Check | Result |
 | --- | --- |
 | `go test ./...` | pass |
-| `go test -race ./...` | pass; after the third and maintainer reviews, rerun for `./internal/cli`, `./internal/httpserver`, and `./internal/database` |
+| `go test -race ./...` | pass; after the third and maintainer reviews, rerun for `./internal/cli`, `./internal/httpserver`, and `./internal/database` after each maintainer review |
 | `go vet ./...`, `go vet -tags=integration ./...` | pass |
 | `go test -tags=integration ./internal/database ./internal/httpserver ./internal/cli` against PostgreSQL | pass, including the cross-instance TSIG serialization test and the secrets-out-of-logs-and-audit test |
 | `make generate-check` | pass |
@@ -69,7 +76,7 @@ The maintainer's review of PR #22 led to these changes:
 | `make integration` (`scripts/integration.sh postgres:16.14` and `postgres:18.4`) | pass on both legs, including the managed TSIG gate and the ready-idle VmRSS gate; rerun after each round of review fixes, passing again |
 | `openspec validate tsig-managed-mode --strict` | pass |
 
-After the maintainer's review fixes, every check above was rerun; the footprint and VmRSS figures are from that final run. `make integration` ran before the executable ceiling was raised; the gate checks only the root filesystem and VmRSS ceilings, which did not change.
+After the maintainer's second review fixes, every check above was rerun; the footprint and VmRSS figures are from that final run. The new zone-lock application tests also passed ten repeated runs.
 
 Under load, `go test ./...` failed twice in timing-sensitive tests that this change does not touch (`TestRedisTLSHandshakeFailsOpenWithinTimeout` and `TestRateLimitAdmittedResponseKeepsUpstreamFidelity`). Both passed three reruns alone, and a later full `go test ./...` passed.
 

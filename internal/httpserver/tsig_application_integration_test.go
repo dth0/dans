@@ -82,7 +82,7 @@ func newTSIGApplication(t *testing.T, pool *pgxpool.Pool, client *upstream.Clien
 		Boundary: BoundaryConfig{MaxBodyBytes: 1 << 20, RequestTimeout: 10 * time.Second, MaxConcurrent: 32},
 		Logger:   NewJSONLogger(logs, slog.LevelDebug), Authenticator: store, Schema: func(context.Context) error { return nil },
 		PowerDNSReady: func() bool { return true }, Health: health, Upstream: client, DANS: operations,
-		Mutations: store, Lifecycle: store, Denials: store, AuditFailures: &recordingAuditFailureReporter{},
+		Mutations: store, Lifecycle: DatabaseZoneLifecycle{store}, Denials: store, AuditFailures: &recordingAuditFailureReporter{},
 		LifecycleFailures: &recordingAuditFailureReporter{}, TSIGRejections: store, UpstreamID: "default", MutationTimeout: 5 * time.Second,
 		BrowserSessions: &BrowserSessions{Store: store, DevelopmentHTTP: true},
 	})
@@ -179,13 +179,15 @@ func TestTSIGChangesSerializeAcrossInstances(t *testing.T) {
 
 	create("xfr-key")
 	fake.addZone("b.example.")
+	// The attach records its attachment before its PowerDNS write, so the
+	// delete locks the zone too, waits, and then detaches the key from it.
 	attached, deleted := overlapTSIGChanges(t, fake, waiting,
 		send(0, http.MethodPut, "/zones/b.example./transfer-keys/xfr-key"),
 		send(1, http.MethodDelete, "/tsig-keys/xfr-key"))
-	if attached != http.StatusOK || deleted != http.StatusConflict {
-		t.Errorf("attach = %d, delete = %d, want 200 and 409", attached, deleted)
+	if attached != http.StatusOK || deleted != http.StatusOK {
+		t.Errorf("attach = %d, delete = %d, want 200 and 200", attached, deleted)
 	}
-	if !fake.hasKey("xfr-key") || !slices.Equal(fake.transferValues("b.example."), []string{"xfr-key"}) {
+	if fake.hasKey("xfr-key") || len(fake.transferValues("b.example.")) != 0 {
 		t.Errorf("key present %v, b.example. TSIG-ALLOW-AXFR %v", fake.hasKey("xfr-key"), fake.transferValues("b.example."))
 	}
 
@@ -403,7 +405,8 @@ func TestTSIGApplicationKeepsSecretsOutOfLogsAndAudit(t *testing.T) {
 
 // A zone's transfer keys end with the zone: deleting a zone through DANS, or
 // creating one where a zone deleted outside DANS stood, leaves no attachment a
-// resync could push to the replacement.
+// resync could push to the replacement. That holds when DANS created the
+// deleted zone too, so its binding is still active.
 func TestTSIGAttachmentsEndWithTheZone(t *testing.T) {
 	t.Parallel()
 	conn, dsn := benchtest.NewPostgres(t)
@@ -442,10 +445,12 @@ func TestTSIGAttachmentsEndWithTheZone(t *testing.T) {
 	enableTSIGMode(t, server)
 	call(http.MethodPost, base+"/tsig-keys", `{"name":"xfr","description":"Managed"}`, http.StatusCreated)
 
+	zones := []string{"bound.example.", "unbound.example.", "outside.example.", "orphaned.example."}
 	createZone("bound.example.")
+	createZone("orphaned.example.")
 	fake.addZone("unbound.example.")
 	fake.addZone("outside.example.")
-	for _, zone := range []string{"bound.example.", "unbound.example.", "outside.example."} {
+	for _, zone := range zones {
 		call(http.MethodPut, base+"/zones/"+zone+"/transfer-keys/xfr", "", http.StatusOK)
 		if got := fake.transferValues(zone); !slices.Equal(got, []string{"xfr"}) {
 			t.Fatalf("%s TSIG-ALLOW-AXFR = %v", zone, got)
@@ -454,13 +459,14 @@ func TestTSIGAttachmentsEndWithTheZone(t *testing.T) {
 	call(http.MethodDelete, "/api/v1/servers/localhost/zones/bound.example.", "", http.StatusNoContent)
 	call(http.MethodDelete, "/api/v1/servers/localhost/zones/unbound.example.", "", http.StatusNoContent)
 	fake.removeZone("outside.example.")
-	for _, zone := range []string{"bound.example.", "unbound.example.", "outside.example."} {
+	fake.removeZone("orphaned.example.")
+	for _, zone := range zones {
 		createZone(zone)
 	}
 
 	writes := len(fake.writes())
 	call(http.MethodPost, base+"/tsig-keys/resync", "", http.StatusOK)
-	for _, zone := range []string{"bound.example.", "unbound.example.", "outside.example."} {
+	for _, zone := range zones {
 		call(http.MethodPost, base+"/zones/"+zone+"/transfer-keys/resync", "", http.StatusOK)
 		if got := fake.transferValues(zone); len(got) != 0 {
 			t.Errorf("replacement %s TSIG-ALLOW-AXFR = %v, want none", zone, got)
@@ -471,7 +477,196 @@ func TestTSIGAttachmentsEndWithTheZone(t *testing.T) {
 		t.Errorf("resync wrote %v, want nothing", got)
 	}
 	noDrift("/tsig-keys/drift")
-	if forgotten := queryCount(t, conn, "SELECT count(*) FROM audit_events WHERE action = 'dans.zone_transfer_key.forget'"); forgotten != 3 {
+	if forgotten := queryCount(t, conn, "SELECT count(*) FROM audit_events WHERE action = 'dans.zone_transfer_key.forget'"); forgotten != len(zones) {
 		t.Errorf("forget audit events = %d, want one per zone", forgotten)
+	}
+}
+
+const zonesPath = "/api/v1/servers/localhost/zones"
+
+// newZoneLifetimeApp serves one DANS instance in managed TSIG mode with the
+// managed key xfr.
+func newZoneLifetimeApp(t *testing.T) (*fakePowerDNS, *pgx.Conn, *httptest.Server) {
+	t.Helper()
+	conn, dsn := benchtest.NewPostgres(t)
+	if err := database.Migrate(t.Context(), conn); err != nil {
+		t.Fatal(err)
+	}
+	benchtest.Seed(t, conn)
+	benchtest.Exec(t, conn, "UPDATE identities SET is_operator=true WHERE id=$1", benchtest.IdentityID)
+	pool, err := pgxpool.New(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	fake := newFakePowerDNS(t, nil)
+	server := newTSIGApplication(t, pool, fakeUpstream(t, fake), io.Discard)
+	enableTSIGMode(t, server)
+	expectCall(t, server, http.MethodPost, "/api/v1/dans/servers/localhost/tsig-keys", `{"name":"xfr","description":"Managed"}`, http.StatusCreated)
+	return fake, conn, server
+}
+
+func expectCall(t *testing.T, server *httptest.Server, method, path, payload string, want int) string {
+	t.Helper()
+	status, body := operatorCall(server, method, path, payload)
+	if status != want {
+		t.Fatalf("%s %s = %d %s, want %d", method, path, status, body, want)
+	}
+	return body
+}
+
+// startCall sends a request in the background and delivers its status.
+func startCall(server *httptest.Server, method, path, payload string) <-chan int {
+	done := make(chan int, 1)
+	go func() {
+		status, _ := operatorCall(server, method, path, payload)
+		done <- status
+	}()
+	return done
+}
+
+func awaitArrival(t *testing.T, arrived <-chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-arrived:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%s never reached PowerDNS", what)
+	}
+}
+
+// awaitLockWait waits until a request waits for lock. It reports an error,
+// and returns the status, when done finishes first. Tests share the server's
+// pg_locks, so only this lock's waiters count.
+func awaitLockWait(t *testing.T, conn *pgx.Conn, lock database.TSIGLock, done <-chan int, what string) (int, bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		var waiters int
+		if err := conn.QueryRow(t.Context(), `
+			SELECT count(*) FROM pg_locks
+			WHERE locktype = 'advisory' AND NOT granted AND objsubid = 1 AND classid::bigint = $1 AND objid::bigint = $2`,
+			int64(uint64(lock)>>32), int64(uint32(lock))).Scan(&waiters); err != nil {
+			t.Fatal(err)
+		}
+		if waiters > 0 {
+			return 0, false
+		}
+		select {
+		case status := <-done:
+			t.Errorf("%s finished with %d instead of waiting", what, status)
+			return status, true
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	t.Errorf("%s did not wait for a lock", what)
+	return 0, false
+}
+
+// A transfer-key change waits for a zone creation through DANS, so the new
+// zone's binding cannot clear an attachment made between the PowerDNS create
+// and the binding.
+func TestTSIGAttachWaitsForZoneCreation(t *testing.T) {
+	t.Parallel()
+	fake, conn, server := newZoneLifetimeApp(t)
+	const base = "/api/v1/dans/servers/localhost"
+	arrived, release := fake.holdFirstResponse(func(method, path string) bool { return method == http.MethodPost && path == "/zones" })
+	defer release()
+	created := startCall(server, http.MethodPost, zonesPath, `{"name":"new.example.","kind":"Native"}`)
+	awaitArrival(t, arrived, "the zone creation")
+	attached := startCall(server, http.MethodPut, base+"/zones/new.example./transfer-keys/xfr", "")
+	status, finished := awaitLockWait(t, conn, database.TSIGZoneLock("default", "new.example."), attached, "the attach")
+	release()
+	if got := <-created; got != http.StatusCreated {
+		t.Fatalf("create = %d", got)
+	}
+	if !finished {
+		status = <-attached
+	}
+	if status != http.StatusOK {
+		t.Fatalf("attach = %d", status)
+	}
+	if got := queryCount(t, conn, "SELECT count(*) FROM tsig_managed_attachments WHERE zone_name = 'new.example.'"); got != 1 {
+		t.Errorf("recorded attachments = %d, want the attach to stay managed", got)
+	}
+	var report api.TSIGDriftReport
+	if err := json.Unmarshal([]byte(expectCall(t, server, http.MethodGet, base+"/zones/new.example./transfer-keys/drift", "", http.StatusOK)), &report); err != nil || len(report.Items) != 0 {
+		t.Errorf("drift = %+v, %v, want none", report.Items, err)
+	}
+	writes := len(fake.writes())
+	expectCall(t, server, http.MethodPost, base+"/zones/new.example./transfer-keys/resync", "", http.StatusOK)
+	if got := fake.writes()[writes:]; len(got) != 0 || !slices.Equal(fake.transferValues("new.example."), []string{"xfr"}) {
+		t.Errorf("resync wrote %v; TSIG-ALLOW-AXFR = %v", got, fake.transferValues("new.example."))
+	}
+}
+
+// A transfer-key change waits for a zone deletion through DANS and then
+// finds the zone gone, leaving nothing recorded for a later zone of the name.
+func TestTSIGAttachWaitsForZoneDeletion(t *testing.T) {
+	t.Parallel()
+	fake, conn, server := newZoneLifetimeApp(t)
+	const base = "/api/v1/dans/servers/localhost"
+	expectCall(t, server, http.MethodPost, zonesPath, `{"name":"gone.example.","kind":"Native"}`, http.StatusCreated)
+	arrived, release := fake.holdFirstWrite()
+	defer release()
+	deleted := startCall(server, http.MethodDelete, zonesPath+"/gone.example.", "")
+	awaitArrival(t, arrived, "the zone deletion")
+	attached := startCall(server, http.MethodPut, base+"/zones/gone.example./transfer-keys/xfr", "")
+	status, finished := awaitLockWait(t, conn, database.TSIGZoneLock("default", "gone.example."), attached, "the attach")
+	release()
+	if got := <-deleted; got != http.StatusNoContent {
+		t.Fatalf("delete = %d", got)
+	}
+	if !finished {
+		status = <-attached
+	}
+	if status != http.StatusNotFound {
+		t.Errorf("attach = %d, want 404 for the deleted zone", status)
+	}
+	if got := queryCount(t, conn, "SELECT count(*) FROM tsig_managed_attachments"); got != 0 {
+		t.Errorf("recorded attachments = %d, want none", got)
+	}
+}
+
+// A key deletion that PowerDNS rejects restores the key's recorded
+// attachments. A zone deletion therefore waits for it, even on a zone where
+// PowerDNS no longer lists the key, and forgets what the rejection restored.
+func TestTSIGZoneDeletionWaitsForKeyDeletion(t *testing.T) {
+	t.Parallel()
+	fake, conn, server := newZoneLifetimeApp(t)
+	const base = "/api/v1/dans/servers/localhost"
+	expectCall(t, server, http.MethodPost, zonesPath, `{"name":"held.example.","kind":"Native"}`, http.StatusCreated)
+	expectCall(t, server, http.MethodPut, base+"/zones/held.example./transfer-keys/xfr", "", http.StatusOK)
+	fake.set(func(fake *fakePowerDNS) {
+		delete(fake.metadata, "held.example.")
+		fake.deleteStatus = http.StatusInternalServerError
+	})
+	arrived, release := fake.holdFirstResponse(func(method, path string) bool {
+		return method == http.MethodDelete && strings.HasPrefix(path, "/tsigkeys/")
+	})
+	defer release()
+	keyDeleted := startCall(server, http.MethodDelete, base+"/tsig-keys/xfr", "")
+	awaitArrival(t, arrived, "the key deletion")
+	zoneDeleted := startCall(server, http.MethodDelete, zonesPath+"/held.example.", "")
+	status, finished := awaitLockWait(t, conn, database.TSIGZoneLock("default", "held.example."), zoneDeleted, "the zone deletion")
+	release()
+	if got := <-keyDeleted; got != http.StatusBadGateway {
+		t.Fatalf("key delete = %d, want 502 for the rejection", got)
+	}
+	if !finished {
+		status = <-zoneDeleted
+	}
+	if status != http.StatusNoContent {
+		t.Fatalf("zone delete = %d", status)
+	}
+
+	// A replacement created outside DANS has nothing to inherit.
+	fake.addZone("held.example.")
+	if got := queryCount(t, conn, "SELECT count(*) FROM tsig_managed_attachments"); got != 0 {
+		t.Errorf("recorded attachments = %d, want none", got)
+	}
+	writes := len(fake.writes())
+	expectCall(t, server, http.MethodPost, base+"/tsig-keys/resync", "", http.StatusOK)
+	expectCall(t, server, http.MethodPost, base+"/zones/held.example./transfer-keys/resync", "", http.StatusOK)
+	if got := fake.writes()[writes:]; len(got) != 0 || len(fake.transferValues("held.example.")) != 0 {
+		t.Errorf("resync wrote %v; TSIG-ALLOW-AXFR = %v", got, fake.transferValues("held.example."))
 	}
 }

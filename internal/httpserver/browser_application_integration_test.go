@@ -41,7 +41,7 @@ func TestBrowserApplicationPersistsCookiesAndFailsClosed(t *testing.T) {
 	}
 	application := benchmarkApplication(t, ApplicationConfig{
 		Upstream: upstreamClient, Authenticator: store, Schema: func(ctx context.Context) error { return database.CheckRuntimeCompatibility(ctx, conn) },
-		DANS: operations, Mutations: store, Lifecycle: store, Denials: store,
+		DANS: operations, Mutations: store, Lifecycle: DatabaseZoneLifecycle{store}, Denials: store,
 		BrowserSessions: sessions,
 	})
 	server := httptest.NewTLSServer(application)

@@ -1727,6 +1727,50 @@ func TestTSIGChangesTakeKeyAndZoneLocks(t *testing.T) {
 	}
 }
 
+// A key delete locks every zone that records an attachment of the key, even
+// one PowerDNS no longer lists it in, and refuses when a zone starts recording
+// one before the locks are held.
+func TestTSIGDeleteLocksZonesWithRecordedAttachments(t *testing.T) {
+	t.Parallel()
+	key, zone := database.TSIGKeyLock("primary", "xfr-key."), database.TSIGZoneLock("primary", "a.example.")
+	t.Run("recorded only", func(t *testing.T) {
+		t.Parallel()
+		h := newTSIGHarness(t, time.Second)
+		h.pdns.addKey("xfr-key", "hmac-sha256", "c2VjcmV0")
+		h.store.seedKey("xfr-key", "hmac-sha256", "c2VjcmV0", "Managed")
+		h.pdns.addZone("a.example.")
+		h.store.seedAttachment("a.example.", "xfr-key")
+		if response := h.do(http.MethodDelete, "/tsig-keys/xfr-key", ""); response.Code != http.StatusOK {
+			t.Fatalf("delete = %d %s", response.Code, response.Body.String())
+		}
+		if got, want := h.store.requestedLocks(), [][]database.TSIGLock{{key, zone}}; !slices.EqualFunc(got, want, slices.Equal) {
+			t.Errorf("locks = %v, want %v", got, want)
+		}
+		if attached := h.store.attached(); len(attached) != 0 {
+			t.Errorf("attachments = %v, want none", attached)
+		}
+	})
+	t.Run("recorded meanwhile", func(t *testing.T) {
+		t.Parallel()
+		h := newTSIGHarness(t, time.Second)
+		h.pdns.addKey("xfr-key", "hmac-sha256", "c2VjcmV0")
+		h.store.seedKey("xfr-key", "hmac-sha256", "c2VjcmV0", "Managed")
+		h.pdns.addZone("a.example.")
+		var once sync.Once
+		h.store.onLock = func() { once.Do(func() { h.store.seedAttachment("a.example.", "xfr-key") }) }
+		response := h.do(http.MethodDelete, "/tsig-keys/xfr-key", "")
+		if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "attached to another zone meanwhile") {
+			t.Fatalf("delete = %d %s, want 409", response.Code, response.Body.String())
+		}
+		if writes := h.pdns.writes(); len(writes) != 0 || !h.pdns.hasKey("xfr-key") {
+			t.Errorf("writes = %v, key present %v", writes, h.pdns.hasKey("xfr-key"))
+		}
+		if _, ok := h.store.key("xfr-key"); !ok {
+			t.Error("the refused delete removed the managed key")
+		}
+	})
+}
+
 func TestTSIGResyncLocksRecordedKeysBeforeZones(t *testing.T) {
 	t.Parallel()
 	h := driftHarness(t)
@@ -1805,11 +1849,13 @@ func TestTSIGDeleteRacingAttachNeverLeavesADanglingReference(t *testing.T) {
 	h.pdns.addZone("a.example.")
 	attach := func() int { return h.do(http.MethodPut, "/zones/a.example./transfer-keys/xfr-key", "").Code }
 	remove := func() int { return h.do(http.MethodDelete, "/tsig-keys/xfr-key", "").Code }
+	// The attach records its attachment before its PowerDNS write, so the
+	// delete locks the zone too, waits, and then detaches the key from it.
 	attached, deleted := overlapTSIGChanges(t, h.pdns, func() bool { return h.store.lockWaiters.Load() > 0 }, attach, remove)
-	if attached != http.StatusOK || deleted != http.StatusConflict {
-		t.Errorf("attach = %d, delete = %d, want 200 and 409", attached, deleted)
+	if attached != http.StatusOK || deleted != http.StatusOK {
+		t.Errorf("attach = %d, delete = %d, want 200 and 200", attached, deleted)
 	}
-	if !h.pdns.hasKey("xfr-key") || !slices.Equal(h.pdns.transferValues("a.example."), []string{"xfr-key"}) {
+	if h.pdns.hasKey("xfr-key") || len(h.pdns.transferValues("a.example.")) != 0 {
 		t.Errorf("key present %v, TSIG-ALLOW-AXFR %v", h.pdns.hasKey("xfr-key"), h.pdns.transferValues("a.example."))
 	}
 }

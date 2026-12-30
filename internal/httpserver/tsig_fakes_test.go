@@ -615,8 +615,10 @@ type tsigStoreStub struct {
 	locks        map[database.TSIGLock]*sync.Mutex
 	lockRequests [][]database.TSIGLock
 	lockWaiters  atomic.Int32
-	sequence     int
-	events       *eventLog
+	// onLock, when set, runs as each locked change starts, before it waits.
+	onLock   func()
+	sequence int
+	events   *eventLog
 }
 
 func newTSIGStoreStub(events *eventLog) *tsigStoreStub {
@@ -637,9 +639,13 @@ func (store *tsigStoreStub) WithTSIGLocks(_ context.Context, locks []database.TS
 		}
 		mutexes[index] = store.locks[lock]
 	}
+	onLock := store.onLock
 	store.mu.Unlock()
 	if err != nil {
 		return err
+	}
+	if onLock != nil {
+		onLock()
 	}
 	if !store.modeLock.TryRLock() {
 		store.lockWaiters.Add(1)

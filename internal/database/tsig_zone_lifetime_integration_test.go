@@ -4,6 +4,7 @@ package database
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -160,6 +161,24 @@ func TestStoreZoneLifetimeForgetsTransferKeys(t *testing.T) {
 		t.Errorf("recreation forget audits = %q", got)
 	}
 
+	// A zone deleted outside DANS after DANS created it keeps an active
+	// binding. Adopting the zone keeps what it records; creating it again
+	// through DANS clears that.
+	attach("recreated.lifetime.test.")
+	recreated := ZoneBindingInput{Upstream: "primary", PowerDNSZoneID: "recreated.lifetime.test.", ZoneName: "recreated.lifetime.test."}
+	if _, err := store.EnsureZoneBinding(t.Context(), operator, recreated); err != nil {
+		t.Fatal(err)
+	}
+	if got := attached(); got != "bound.lifetime.test.,kept.lifetime.test.,recreated.lifetime.test." {
+		t.Errorf("attachments after adopting the bound zone = %q", got)
+	}
+	if _, err := store.BindCreatedZone(t.Context(), operator, recreated); err != nil {
+		t.Fatal(err)
+	}
+	if got := attached(); got != "bound.lifetime.test.,kept.lifetime.test." {
+		t.Errorf("attachments after creating the bound zone again = %q", got)
+	}
+
 	// Ensuring a binding that exists already, or deleting a zone without
 	// attachments, records no forget events.
 	if _, err := store.BindCreatedZone(t.Context(), operator, ZoneBindingInput{
@@ -172,7 +191,7 @@ func TestStoreZoneLifetimeForgetsTransferKeys(t *testing.T) {
 	if _, err := store.PrepareZoneDeletionByUpstreamZoneID(t.Context(), operator, input); err != nil {
 		t.Fatal(err)
 	}
-	if got := forgotten("recreated.lifetime.test.") + "|" + forgotten("empty.lifetime.test."); got != "zone_created:1|" {
+	if got := forgotten("recreated.lifetime.test.") + "|" + forgotten("empty.lifetime.test."); got != "zone_created:1,zone_created:1|" {
 		t.Errorf("forget audits = %q", got)
 	}
 }
@@ -211,5 +230,43 @@ func TestStoreZoneDeletionWaitsForTransferKeyChanges(t *testing.T) {
 		BindingID: binding.ID, RequestDigest: bytes.Repeat([]byte{0x26}, 32), Deadline: time.Now().Add(time.Minute),
 	}); err != nil {
 		t.Fatalf("PrepareZoneDeletion() after the change error = %v", err)
+	}
+}
+
+// Zone locks hold one zone's transfer-key changes without the mode lock, and
+// the zone binding takes the same lock again on the holding session.
+func TestStoreZoneLocksHoldOnlyTheZone(t *testing.T) {
+	t.Parallel()
+	conn, schema, dsn := newTestSchema(t)
+	if err := Migrate(t.Context(), conn); err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(newTSIGLockPool(t, schema, dsn, "5s"))
+	impatient := NewStore(newTSIGLockPool(t, schema, dsn, "100ms"))
+	operator := insertTestOperator(t, conn, "623")
+	zone := TSIGZoneLock("primary", "held.lifetime.test.")
+	nothing := func(*Store) error { return nil }
+	err := store.WithTSIGZoneLocks(t.Context(), []TSIGLock{zone}, func(locked *Store) error {
+		if err := impatient.WithTSIGLocks(t.Context(), []TSIGLock{zone}, nothing); !errors.Is(err, ErrTSIGLockUnavailable) {
+			t.Errorf("transfer-key change on the held zone error = %v, want %v", err, ErrTSIGLockUnavailable)
+		}
+		if err := impatient.WithTSIGModeSwitchLock(t.Context(), nothing); err != nil {
+			t.Errorf("mode switch while a zone is held error = %v", err)
+		}
+		if err := impatient.WithTSIGLocks(t.Context(), []TSIGLock{TSIGZoneLock("primary", "other.lifetime.test.")}, nothing); err != nil {
+			t.Errorf("transfer-key change on another zone error = %v", err)
+		}
+		if _, err := locked.BindCreatedZone(t.Context(), operator, ZoneBindingInput{
+			Upstream: "primary", PowerDNSZoneID: "held.lifetime.test.", ZoneName: "held.lifetime.test.",
+		}); err != nil {
+			t.Errorf("BindCreatedZone() under the zone lock error = %v", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := impatient.WithTSIGLocks(t.Context(), []TSIGLock{zone}, nothing); err != nil {
+		t.Errorf("transfer-key change after release error = %v", err)
 	}
 }

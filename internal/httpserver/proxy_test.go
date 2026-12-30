@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -684,6 +685,8 @@ type recordingZoneLifecycle struct {
 	mu              sync.Mutex
 	bindErr         error
 	prepareErr      error
+	lockErr         error
+	locks           [][]database.TSIGLock
 	bindings        []database.ZoneBindingInput
 	plans           []database.ZoneDeletionByUpstreamInput
 	outcomes        []database.ZoneDeletionOutcomeInput
@@ -723,6 +726,17 @@ func (lifecycle *recordingZoneLifecycle) RecordZoneDeletionOutcome(_ context.Con
 		lifecycle.outcomeOnce.Do(func() { close(lifecycle.outcomeRecorded) })
 	}
 	return database.DNSOutcome{}, nil
+}
+
+func (lifecycle *recordingZoneLifecycle) WithZoneLifecycleLocks(_ context.Context, locks []database.TSIGLock, fn func(ZoneLifecycleStore) error) error {
+	lifecycle.mu.Lock()
+	lifecycle.locks = append(lifecycle.locks, locks)
+	lockErr := lifecycle.lockErr
+	lifecycle.mu.Unlock()
+	if lockErr != nil {
+		return lockErr
+	}
+	return fn(lifecycle)
 }
 
 func (lifecycle *recordingZoneLifecycle) snapshot() ([]database.ZoneBindingInput, []database.ZoneDeletionByUpstreamInput, []database.ZoneDeletionOutcomeInput) {
@@ -772,4 +786,68 @@ func (store *recordingMutationStore) snapshot() ([]database.DNSIntentInput, []da
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	return append([]database.DNSIntentInput(nil), store.intents...), append([]database.DNSOutcomeInput(nil), store.outcomes...)
+}
+
+// Zone creation and deletion hold the zone's TSIG lock, and a lock a
+// transfer-key change holds past the wait limit fails them before PowerDNS is
+// contacted.
+func TestPowerDNSProxyZoneLifecycleHoldsTheZoneLock(t *testing.T) {
+	t.Parallel()
+	var upstreamCalls atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		upstreamCalls.Add(1)
+		if request.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"id":"example.org.","name":"example.org."}`)
+	}))
+	t.Cleanup(server.Close)
+	client, err := upstream.New(upstream.TransportConfig{URL: server.URL, Timeout: time.Second}, httpapi.NewSecret("upstream-key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(lifecycle *recordingZoneLifecycle, method string) *httptest.ResponseRecorder {
+		proxy := &PowerDNSProxy{
+			Upstream: client, Mutations: &recordingMutationStore{}, Lifecycle: lifecycle,
+			AuditFailures: &recordingAuditFailureReporter{}, LifecycleFailures: &recordingAuditFailureReporter{},
+			UpstreamID: "primary", MutationTimeout: time.Second,
+		}
+		response := httptest.NewRecorder()
+		if method == http.MethodPost {
+			request := operatorRequestContext(httptest.NewRequest(method, "/api/v1/servers/localhost/zones", strings.NewReader(`{"name":"Example.Org","kind":"Native"}`)), "request-zone-lock")
+			request.Header.Set("Content-Type", "application/json")
+			proxy.CreateZone(response, request, api.ServerId("localhost"), api.CreateZoneParams{})
+		} else {
+			request := operatorRequestContext(httptest.NewRequest(method, "/api/v1/servers/localhost/zones/=45xample.org.", nil), "request-zone-lock")
+			proxy.DeleteZone(response, request, api.ServerId("localhost"), api.ZoneId("=45xample.org."))
+		}
+		return response
+	}
+	want := []database.TSIGLock{database.TSIGZoneLock("primary", "example.org.")}
+	for _, method := range []string{http.MethodPost, http.MethodDelete} {
+		lifecycle := &recordingZoneLifecycle{}
+		if response := send(lifecycle, method); response.Code >= 300 {
+			t.Errorf("%s = %d %s", method, response.Code, response.Body.String())
+		}
+		if len(lifecycle.locks) != 1 || !slices.Equal(lifecycle.locks[0], want) {
+			t.Errorf("%s locks = %v, want %v", method, lifecycle.locks, want)
+		}
+	}
+	calls := upstreamCalls.Load()
+	for _, method := range []string{http.MethodPost, http.MethodDelete} {
+		lifecycle := &recordingZoneLifecycle{lockErr: fmt.Errorf("%w: lock timeout", database.ErrTSIGLockUnavailable)}
+		response := send(lifecycle, method)
+		if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "transfer-key change on this zone") {
+			t.Errorf("%s with the zone locked = %d %s", method, response.Code, response.Body.String())
+		}
+		if bindings, plans, _ := lifecycle.snapshot(); len(bindings) != 0 || len(plans) != 0 {
+			t.Errorf("%s with the zone locked recorded bindings %v and plans %v", method, bindings, plans)
+		}
+	}
+	if got := upstreamCalls.Load(); got != calls {
+		t.Errorf("upstream calls with the zone locked = %d, want none", got-calls)
+	}
 }

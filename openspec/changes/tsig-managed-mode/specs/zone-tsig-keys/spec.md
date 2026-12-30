@@ -221,7 +221,7 @@ While the mode is on, DANS SHALL serialize its TSIG key create, rotate, descript
 
 #### Scenario: Delete races an attach
 - **WHEN** an operator deletes a managed key while another operator attaches it to a zone the delete's reference scan did not find
-- **THEN** either the attach is refused because the key is no longer managed, or the delete is refused with `409 Conflict` before any upstream write
+- **THEN** either the attach is refused because the key is no longer managed, the delete waits for the attach and detaches the key from that zone too, or the delete is refused with `409 Conflict` before any upstream write
 - **AND** no DANS attach leaves a deleted key referenced
 
 #### Scenario: Delete races a recreation
@@ -251,7 +251,7 @@ A managed TSIG change that takes its locks after the mode was turned off, or tur
 - **THEN** the delete returns `409 Conflict`, sends no upstream write, and the new key and its attachments are unchanged
 
 ### Requirement: Transfer-key attachments end with their zone
-DANS SHALL forget a zone's recorded attachments when it deletes the zone, in the same transaction that records the deletion, and when it creates a zone, for attachments still recorded under that name. Forgetting MUST wait for a DANS transfer-key change in progress on the zone and MUST be audited as a management change.
+DANS SHALL forget a zone's recorded attachments when it deletes the zone, in the same transaction that records the deletion, and when it creates a zone, for attachments still recorded under that name, even when the zone's binding is still active. Forgetting MUST wait for a DANS transfer-key change in progress on the zone and MUST be audited as a management change.
 
 #### Scenario: Delete and recreate a zone through DANS
 - **WHEN** an operator deletes a zone with a managed attachment through DANS, creates a zone with the same name, and resyncs all managed state
@@ -261,6 +261,9 @@ DANS SHALL forget a zone's recorded attachments when it deletes the zone, in the
 - **WHEN** a zone with a managed attachment is deleted directly in PowerDNS and then created through DANS
 - **THEN** DANS forgets the attachment when it creates the zone, and a resync does not push it
 
+#### Scenario: Zone created by DANS, deleted outside DANS, created again
+- **WHEN** an operator creates a zone through DANS, attaches a managed key, deletes the zone directly in PowerDNS, and creates it again through DANS
+- **THEN** DANS forgets the attachment although the zone's binding is still active, and a resync sends no write
 #### Scenario: Deletion during a transfer-key change
 - **WHEN** DANS deletes a zone while a DANS transfer-key change on that zone is in progress
 - **THEN** the deletion waits for the change, or fails without retiring the zone when the database lock wait ends
@@ -269,6 +272,27 @@ DANS SHALL forget a zone's recorded attachments when it deletes the zone, in the
 - **WHEN** a zone deletion fails, an operator attaches a key to the zone that still exists, and the zone is rebound
 - **THEN** DANS keeps that attachment
 
+### Requirement: Zone creation and deletion are serialized with transfer-key changes
+DANS SHALL hold a zone's TSIG lock while it creates or deletes the zone, from before the PowerDNS request until the outcome is recorded, so a DANS transfer-key change on the zone waits for it. When the lock is not free within the database lock wait, DANS MUST return `503 Service Unavailable` and send no PowerDNS request.
+
+#### Scenario: Attach during a zone creation
+- **WHEN** an operator attaches a managed key to a zone after PowerDNS created it and before DANS bound it
+- **THEN** the attach waits for the binding and the attachment stays managed
+
+#### Scenario: Attach during a zone deletion
+- **WHEN** an operator attaches a managed key to a zone while DANS deletes it
+- **THEN** the attach waits for the deletion, then fails because the zone is gone, and no attachment is recorded
+
+#### Scenario: Zone held by a transfer-key change
+- **WHEN** a zone creation or deletion cannot take the zone's lock within the database lock wait
+- **THEN** DANS returns `503 Service Unavailable` and sends nothing to PowerDNS
+
+### Requirement: Key deletion holds zones with recorded attachments
+Deleting a managed key SHALL also hold every zone that records an attachment of the key, including zones PowerDNS no longer lists it in, until the deletion's outcome is recorded. A zone that starts recording the key before the locks are held MUST refuse the deletion with `409 Conflict` before any upstream write.
+
+#### Scenario: PowerDNS rejects a key deletion during a zone deletion
+- **WHEN** a zone records an attachment PowerDNS no longer lists, a key deletion waits on PowerDNS, the zone is deleted through DANS, and PowerDNS rejects the key deletion
+- **THEN** the zone deletion waits for the key deletion and then forgets the restored attachment, so a replacement zone gets no write from a resync
 ### Requirement: Zones changed outside DANS keep their attachments
 DANS MUST describe zones deleted or recreated directly in PowerDNS as unseen by DANS: their attachments stay recorded until a detach or a zone creation through DANS.
 

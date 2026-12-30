@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -188,6 +189,9 @@ func TestZoneDeletionRecordsStatusBeforeBrokenBody(t *testing.T) {
 				}
 				if retry {
 					store := &zoneStoreStub{
+						get: func(context.Context, database.Actor, string) (database.ZoneBinding, error) {
+							return testZoneBinding(time.Now(), true), nil
+						},
 						retry: func(ctx context.Context, actor database.Actor, input database.ZoneDeletionInput) (database.ZoneDeletionPlan, error) {
 							plan, err := lifecycle.PrepareZoneDeletionByUpstreamZoneID(ctx, actor, database.ZoneDeletionByUpstreamInput{
 								Upstream: "primary", PowerDNSZoneID: "existing.example.", RequestDigest: input.RequestDigest, Deadline: input.Deadline,
@@ -297,6 +301,8 @@ type zoneStoreStub struct {
 	observe         func(context.Context, database.Actor, database.ZoneObservationInput) (database.ZoneObservation, error)
 	retry           func(context.Context, database.Actor, database.ZoneDeletionInput) (database.ZoneDeletionPlan, error)
 	deletionOutcome func(context.Context, database.ZoneDeletionPlan, database.ZoneDeletionOutcomeInput) (database.DNSOutcome, error)
+	locks           [][]database.TSIGLock
+	lockErr         error
 }
 
 func (store *zoneStoreStub) EnsureZoneBinding(ctx context.Context, actor database.Actor, input database.ZoneBindingInput) (database.ZoneBinding, error) {
@@ -342,6 +348,16 @@ func (store *zoneStoreStub) RecordZoneDeletionOutcome(ctx context.Context, plan 
 	return store.deletionOutcome(ctx, plan, input)
 }
 
+func (store *zoneStoreStub) WithZoneManagementLocks(_ context.Context, locks []database.TSIGLock, fn func(ZoneManagementStore) error) error {
+	store.mu.Lock()
+	store.locks = append(store.locks, locks)
+	store.mu.Unlock()
+	if store.lockErr != nil {
+		return store.lockErr
+	}
+	return fn(store)
+}
+
 func (*zoneStoreStub) RebindZoneBinding(context.Context, database.Actor, string, database.ZoneBindingInput) (database.ZoneBinding, error) {
 	return database.ZoneBinding{}, database.ErrNotFound
 }
@@ -359,4 +375,48 @@ func testZoneBinding(createdAt time.Time, retired bool) database.ZoneBinding {
 
 func (store *zoneStoreStub) GetZoneBindingRecovery(context.Context, database.Actor, string) (database.ZoneBindingRecovery, error) {
 	return database.ZoneBindingRecovery{DeletionState: "no_attempt", Actions: []string{"observe"}}, nil
+}
+
+// A deletion retry holds the TSIG locks of the binding's zone through the
+// PowerDNS deletion, and a held lock fails it before PowerDNS is contacted.
+func TestZoneHandlerRetryDeletionHoldsTheZoneLock(t *testing.T) {
+	t.Parallel()
+	var upstreamCalls atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		upstreamCalls.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(server.Close)
+	newStore := func(lockErr error) *zoneStoreStub {
+		lifecycle := &recordingZoneLifecycle{}
+		return &zoneStoreStub{
+			lockErr: lockErr,
+			get: func(context.Context, database.Actor, string) (database.ZoneBinding, error) {
+				return testZoneBinding(time.Now(), false), nil
+			},
+			retry: func(ctx context.Context, actor database.Actor, input database.ZoneDeletionInput) (database.ZoneDeletionPlan, error) {
+				plan, err := lifecycle.PrepareZoneDeletionByUpstreamZoneID(ctx, actor, database.ZoneDeletionByUpstreamInput{
+					Upstream: "primary", PowerDNSZoneID: "existing.example.", RequestDigest: input.RequestDigest, Deadline: input.Deadline,
+				})
+				plan.Binding = testZoneBinding(time.Now(), true)
+				return plan, err
+			},
+			deletionOutcome: lifecycle.RecordZoneDeletionOutcome,
+		}
+	}
+	path := "/api/v1/dans/zone-bindings/" + testBindingID + "/retry-delete"
+	store := newStore(nil)
+	response := httptest.NewRecorder()
+	newTestZoneServer(t, store, server.URL).ServeHTTP(response, actorRequest(http.MethodPost, path, nil))
+	if response.Code != http.StatusNoContent || upstreamCalls.Load() != 1 {
+		t.Fatalf("retry = %d %s, upstream calls %d", response.Code, response.Body.String(), upstreamCalls.Load())
+	}
+	if want := []database.TSIGLock{database.TSIGZoneLock("primary", "existing.example.")}; len(store.locks) != 1 || !slices.Equal(store.locks[0], want) {
+		t.Errorf("locks = %v, want %v", store.locks, want)
+	}
+	response = httptest.NewRecorder()
+	newTestZoneServer(t, newStore(database.ErrTSIGLockUnavailable), server.URL).ServeHTTP(response, actorRequest(http.MethodPost, path, nil))
+	if response.Code != http.StatusServiceUnavailable || upstreamCalls.Load() != 1 {
+		t.Errorf("retry with the zone locked = %d %s, upstream calls %d", response.Code, response.Body.String(), upstreamCalls.Load())
+	}
 }
