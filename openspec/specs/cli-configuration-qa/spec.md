@@ -61,9 +61,7 @@ DANS SHALL reject unknown JSON properties and values of the wrong type, then MUS
 - **THEN** the running server retains its original resolved settings until restart
 
 ### Requirement: Secrets use only approved sources
-A secret SHALL be accepted only from its dedicated environment variable or a mutually exclusive `*_file` setting and MUST NOT be accepted as a literal command flag or JSON value. The PowerDNS key SHALL additionally accept one explicitly named rendered fragment containing exactly one plaintext `api-key` assignment; DANS MUST NOT discover it by searching general PowerDNS configuration paths.
-
-File-backed secrets MUST be read once, support mounted or symlinked secret files, remove one terminal LF or CRLF, reject empty or malformed values, and remain redacted from command output and logs.
+DANS SHALL accept secrets only via a dedicated environment variable or mutually exclusive `*_file`, never literal flags or JSON values. For the PowerDNS key, DANS SHALL also accept one explicitly named rendered fragment with exactly one plaintext `api-key` assignment and MUST NOT search general PowerDNS config paths. DANS MUST read each secret file once, support mounts and symlinks, strip one final LF or CRLF, reject empty or malformed secrets and redact them from output and logs.
 
 #### Scenario: Environment secret is supplied
 - **WHEN** a required secret has a non-empty value in its dedicated environment variable and no competing file source
@@ -137,11 +135,12 @@ Every online CLI workflow SHALL communicate only through DANS's documented publi
 ### Requirement: Every change passes real-system integration QA
 Every change MUST pass a required Linux integration gate that builds the release executable and starts fresh real PostgreSQL, two same-version DANS instances, and PowerDNS 5.1.3 services. The gate SHALL exercise the current minor releases of the oldest and newest supported PostgreSQL majors, run migration and bootstrap through the compiled CLI, drive management and DNS workflows only through public interfaces, and verify results with actual DNS queries and upstream state.
 
-The gate MUST cover direct and group grants, forward and PTR RRsets, apex and literal-wildcard protection, whole-batch denial, cross-instance revocation, sensitive-route denial, audit outcomes, dependency outages, schema mismatch, and ambiguous upstream results.
-
 #### Scenario: Public behavior passes on the support matrix
 - **WHEN** a proposed change passes all required workflows against current-minor PostgreSQL 16 and 18 with two DANS instances and PowerDNS 5.1.3
 - **THEN** the real-system integration gate succeeds
+
+### Requirement: Required integration workflows
+The real-system integration gate MUST cover direct and group grants, forward and PTR RRsets, apex and literal-wildcard protection, whole-batch denial, cross-instance revocation, sensitive-route denial, audit outcomes, dependency outages, schema mismatch, and ambiguous upstream results.
 
 #### Scenario: Cross-instance security regresses
 - **WHEN** a revocation committed through one instance is not enforced by the other instance in the integration environment
@@ -152,11 +151,14 @@ The gate MUST cover direct and group grants, forward and PTR RRsets, apex and li
 - **THEN** the required gate fails and the change cannot be accepted
 
 ### Requirement: CI rehearses restore finalization against a real database copy
-For each supported PostgreSQL major, the required integration gate SHALL back up a populated disposable installation after management writes are quiesced and restore its DANS database and authoritative PowerDNS state into isolated copies. The rehearsal MUST keep DANS instances from serving the restored copies until the offline finalization command succeeds and the restored PowerDNS fixture's expected zones, metadata, and representative forward and PTR answers have been checked. The restored DANS service MUST use only the restored PowerDNS instance. The gate SHALL verify that existing identity, authorization, and audit data survive; every pre-restore credential captured by the rehearsal is rejected afterward; one replacement credential authenticates as the same enabled operator; and the finalized installation becomes ready for public API access. CI-visible output and artifacts MUST NOT contain backup bytes, credential values, or raw restore diagnostics.
+For each supported PostgreSQL major, the required integration gate SHALL back up a populated disposable installation after pausing management writes and restore its DANS database and authoritative PowerDNS state into isolated copies. DANS MUST NOT serve the copies until the offline finalization command succeeds and CI checks restored PowerDNS zones, metadata, and representative forward and PTR answers against the fixture. Restored DANS MUST use only restored PowerDNS.
 
 #### Scenario: Restore and finalize a populated installation
 - **WHEN** the gate restores paired backups containing an operator, another active token, authorization and audit history, and authoritative zones with records and metadata, then finalizes the DANS copy offline for the existing operator
 - **THEN** the restored installation becomes ready with the same operator identity and preserved data, the replacement credential can use the public API, and the restored authoritative server answers the expected forward and PTR queries
+
+### Requirement: CI verifies restored data and access
+For each supported PostgreSQL major, the restore gate SHALL verify that existing identity, authorization, and audit data survive; every pre-restore credential captured by the rehearsal is rejected afterward; one replacement credential authenticates as the same enabled operator; and the finalized installation becomes ready for public API access. CI-visible output and artifacts MUST NOT contain backup bytes, credential values, or raw restore diagnostics.
 
 #### Scenario: Restored credentials are invalidated
 - **WHEN** the finalized installation receives any pre-restore credential captured by the rehearsal
@@ -376,7 +378,7 @@ The macOS development-shell contract SHALL emit only fixed, nonsecret phase mark
 - **AND** each job has a twelve-minute limit, each complete shell suite has a ten-minute step limit, and the focused cancellation regression has a one-minute step limit
 
 ### Requirement: CI rehearses coordinated upgrades and paired rollback
-For each supported PostgreSQL integration major, the required gate SHALL populate a pinned older application revision using its original schema, quiesce every source application instance, and capture a paired database and authoritative backup before running the target binary's forward migration and applying its runtime grants. It MUST verify preserved identities, groups, delegations, audit history, credentials, and representative authoritative DNS data, then exercise authorized and denied operations through the target version. The gate MUST also restore the pre-upgrade pair into isolated stores, finalize with the matching older binary, and verify recovered operator access, invalidation of captured old credentials, preserved policy and DNS, and an authorized write affecting only restored DNS. Backups and raw diagnostics MUST remain private and cleanup MUST be restricted to the disposable run.
+For each supported PostgreSQL integration major, the required CI gate SHALL populate a pinned older revision on its original schema, quiesce all source instances and back up the database and authoritative state as a pair. CI MUST run the target binary's forward migration, apply runtime grants, verify preserved identities, groups, delegations, audit history, credentials and representative DNS data, then test allowed and denied operations on the target version.
 
 #### Scenario: A populated installation upgrades successfully
 - **WHEN** all older instances are stopped and the target binary migrates the database with DDL credentials before target runtime grants are applied
@@ -385,6 +387,9 @@ For each supported PostgreSQL integration major, the required gate SHALL populat
 #### Scenario: Incompatible binaries fail closed
 - **WHEN** the target binary starts before migration or the older binary starts against the migrated schema
 - **THEN** neither incompatible instance becomes ready or admits authenticated management requests
+
+### Requirement: CI verifies rollback and confines upgrade rehearsal data
+For each supported PostgreSQL integration major, the required CI gate MUST restore the pre-upgrade pair into isolated stores, finalize with the matching older binary, and verify recovered operator access, invalidation of captured old credentials, preserved policy and DNS, and an authorized write affecting only restored DNS. Backups and raw diagnostics MUST remain private and cleanup MUST be restricted to the disposable run.
 
 #### Scenario: Rollback restores the matching version and backup pair
 - **WHEN** the pre-upgrade database and authoritative state are restored, checked, and finalized offline with the matching older binary
@@ -395,7 +400,7 @@ For each supported PostgreSQL integration major, the required gate SHALL populat
 - **THEN** the integration gate fails, publishes only a fixed privacy-safe phase summary, and attempts scoped cleanup without admitting an unverified restored service
 
 ### Requirement: CI exercises the documented TLS deployment
-Required CI SHALL start the documented Compose deployment against disposable real dependencies using the production executable, file-based secrets, and TLS ingress. The gate MUST verify certificate validation without disabling it, readiness and console delivery, default secure cookie authentication, an authorized DNS mutation, rejection of cross-origin state changes without side effects, and session invalidation after logout while the original API token remains usable. Only ingress and authoritative DNS test sockets MAY be published; DANS, PostgreSQL, and the PowerDNS management API MUST remain private. Raw output and credentials MUST remain private, and cleanup MUST affect only the disposable run.
+Required CI SHALL run the documented Compose deployment with real disposable dependencies, the production binary, file-based secrets and TLS ingress. CI MUST verify certificates without bypasses, readiness, console delivery, default secure cookie authentication, an authorized DNS mutation, rejection of cross-origin writes without side effects, and logout invalidating the session but not the original API token.
 
 #### Scenario: A client uses the supported deployment path
 - **WHEN** a client trusts the fixture certificate and connects through TLS ingress
@@ -404,6 +409,9 @@ Required CI SHALL start the documented Compose deployment against disposable rea
 #### Scenario: A forged write or revoked browser credential is used
 - **WHEN** an authenticated cookie accompanies a cross-origin write, or a logged-out cookie is replayed
 - **THEN** the request is rejected without changing managed state, and logout leaves the original API token usable
+
+### Requirement: TLS deployment tests isolate private services and evidence
+Only ingress and authoritative DNS test sockets MAY be published; DANS, PostgreSQL, and the PowerDNS management API MUST remain private. Raw output and credentials MUST remain private, and cleanup MUST affect only the disposable run.
 
 #### Scenario: A private management listener is exposed
 - **WHEN** the deployment publishes a private listener or lets the ingress reach the upstream management API directly

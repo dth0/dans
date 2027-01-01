@@ -67,7 +67,7 @@ DANS SHALL let operators create, inspect, list, update, and directly populate no
 - **THEN** its retained memberships and active delegations contribute authority again
 
 ### Requirement: Management visibility and self-service
-DANS SHALL permit operators to administer all identity, group, membership, and token resources. An enabled non-operator identity SHALL be limited to its own read-only identity view, paginated group memberships, effective delegations, token metadata, and creation or revocation of its own tokens. Effective self-delegations SHALL additionally expose the associated PowerDNS zone identifier and canonical zone name so callers can interpret their authority without accessing operator-only binding resources.
+DANS SHALL permit operators to administer all identity, group, membership, and token resources. An enabled non-operator identity SHALL be limited to its own read-only identity view, paginated group memberships, effective delegations, token metadata, and creation or revocation of its own tokens. Effective self-delegations SHALL include the PowerDNS zone identifier and canonical zone name so callers can interpret their authority without accessing operator-only binding resources.
 
 #### Scenario: Inspect the current identity
 - **WHEN** an enabled identity requests its self view
@@ -131,7 +131,7 @@ DANS SHALL derive each token's status as `active`, `expired`, or `revoked`; only
 - **AND** the token remains revoked
 
 ### Requirement: API-key authentication security
-DANS SHALL continue authenticating API requests from exactly one X-API-Key header whose value matches the supported token format. Protected browser requests SHALL alternatively authenticate using one valid token-backed browser-session cookie under the browser-authentication contract. Except for the explicitly defined sign-in operation that replaces an existing browser session, a request supplying both credential kinds MUST be rejected rather than selecting one implicitly. Missing, duplicated, malformed, unknown, expired, revoked, and disabled-owner credentials MUST receive the same HTTP 401 error shape without revealing credential state, and authenticated responses MUST include Cache-Control no-store.
+DANS SHALL authenticate API requests with exactly one X-API-Key header in the supported token format. For protected browser requests it SHALL also support one valid token-backed session cookie per the browser-authentication contract. DANS MUST reject requests with both credentials except at sign-in replacing a session. Unusable credentials MUST yield identical HTTP 401 errors without disclosing credential state. Authenticated responses MUST include Cache-Control no-store.
 
 #### Scenario: Authenticate an active token
 - **WHEN** a request supplies exactly one valid active DANS token in X-API-Key and no browser-session credential
@@ -203,7 +203,7 @@ DANS MUST require restore finalization before a restored installation becomes re
 - **THEN** DANS rejects it with HTTP 401
 
 ### Requirement: Operator identity relationship reads
-DANS SHALL expose operator-only, cursor-paginated reads of another identity's memberships, effective delegations, and retained delegation assignments. Responses SHALL identify direct or group provenance and the states needed to explain suspended authority. Effective delegation reads for disabled targets SHALL be empty; retained views SHALL preserve inspectable assignments without granting authority. Operator authority SHALL remain explicit in the identity representation rather than synthesized as a delegation.
+DANS SHALL expose operator-only, cursor-paginated reads of another identity's memberships, effective delegations, and retained delegation assignments. Responses SHALL identify direct or group provenance and states explaining suspended authority. Effective delegation reads for disabled targets SHALL be empty; retained views SHALL preserve inspectable assignments without granting authority. Operator authority SHALL remain explicit on the identity, not synthesized as a delegation.
 
 #### Scenario: Inspect suspended access
 - **WHEN** an enabled DANS operator reads relationships of a disabled identity or its disabled groups
@@ -224,7 +224,7 @@ DANS SHALL expose the authenticated caller's current API-token identifier throug
 - **AND** another identity's credential cannot be selected through request input
 
 ### Requirement: Literal handle-prefix filtering
-DANS SHALL add optional literal handle-prefix filtering to identity and group collections and relevant membership collections while preserving exact-handle filters, existing ordering, default and maximum page sizes, and unfiltered visibility. Prefixes SHALL follow the applicable lowercase handle alphabet; punctuation SHALL be matched literally rather than interpreted as a wildcard. Cursors SHALL bind the collection, parent resource, and filters and SHALL NOT be reusable under different search criteria.
+DANS SHALL support optional literal handle prefixes on identity, group and relevant membership collections while preserving exact-handle filters, existing ordering, default and maximum page sizes, and unfiltered visibility. Prefixes SHALL follow the applicable lowercase handle alphabet; punctuation SHALL be matched literally rather than interpreted as a wildcard. Cursors SHALL bind the collection, parent resource, and filters and SHALL NOT be reusable under different search criteria.
 
 #### Scenario: Search a literal prefix
 - **WHEN** a caller supplies a valid handle prefix containing underscore, hyphen, or dot

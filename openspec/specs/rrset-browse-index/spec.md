@@ -46,7 +46,7 @@ All indexed DNS content SHALL originate in PowerDNS HTTP API reads. The applicat
 - **AND** partial results are not published as a complete zone
 
 ### Requirement: Incremental mutation freshness
-Under healthy dependencies at the supported capacity, successful mutations through any application instance SHALL target visibility in indexed browse data within five seconds, with this target measured by an integration check. Ordinary RRset mutations SHALL refresh their affected complete RRsets rather than rebuild the entire zone. Unknown outcomes MUST trigger reconciliation of reads without replaying writes. Concurrent full and incremental refreshes MUST NOT silently lose an observed mutation or permanently leave stale data marked fresh.
+With healthy dependencies at supported capacity, the index SHALL target visibility within five seconds of successful mutations on any instance. Integration tests MUST measure this target. Ordinary RRset mutations SHALL refresh affected complete RRsets, not the whole zone. Unknown outcomes MUST trigger reconciliation of reads without replaying writes. Concurrent full and incremental refreshes MUST NOT silently lose an observed mutation or permanently leave stale data marked fresh.
 
 #### Scenario: Write through one instance and browse through another
 - **WHEN** a successful CLI or browser RRset mutation completes through one instance
@@ -75,7 +75,7 @@ Zones being viewed SHALL be eligible for a full refresh every five minutes, and 
 - **AND** live editing still requires a successful authoritative read
 
 ### Requirement: Shared refresh coordination and zone lifetime isolation
-Refresh scheduling, ownership, and pending mutation work SHALL survive routing across multiple application instances and recover from an interrupted worker. A zone deletion, failed or unknown deletion, or recreation MUST invalidate incompatible browse work and cursors and MUST NOT resurrect retired delegation authority or publish data from a previous zone lifetime as current. Indexing MUST NOT delay initial service readiness by eagerly loading all zones or change the existing fail-closed dependency boundary.
+Refresh scheduling, ownership, and pending mutation work SHALL survive routing across instances and recover from an interrupted worker. Zone deletion (even failed or uncertain) or recreation MUST invalidate incompatible browse work and cursors and MUST NOT resurrect retired delegation authority or publish data from a previous zone lifetime as current. Indexing MUST NOT delay initial service readiness by eagerly loading all zones or change the existing fail-closed dependency boundary.
 
 #### Scenario: Two instances open an unindexed zone
 - **WHEN** two instances receive simultaneous browse requests for one unindexed zone

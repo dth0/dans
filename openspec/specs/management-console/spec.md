@@ -31,7 +31,7 @@ Identity details SHALL distinguish effective authority now from retained assignm
 - **AND** disabled-group assignments remain inspectable without counting as effective authority
 
 ### Requirement: Self-service and token interaction
-Every enabled identity SHALL have console access to its own read-only profile, memberships, effective authority, and token list/create/revoke operations. Token creation SHALL accept a label and optional expiry and reveal the returned secret once with a Copy action. Token secrets SHALL NOT enter browser persistent storage, logs, URLs, or subsequent metadata views. The token backing the current sign-in SHALL be marked. Self-revocation, self-disablement, and self-demotion SHALL require explicit consequence confirmation, subject to existing API permissions and operator protection.
+The console SHALL let enabled identities view their read-only profile, memberships and effective authority and list, create and revoke their tokens. Creation SHALL take a label and optional expiry and show the secret once with Copy. Secrets MUST NOT enter persistent browser storage, logs, URLs or later metadata. The sign-in token MUST be marked. Self-revocation, self-disablement and self-demotion MUST require explicit consequence confirmation under API permissions and operator protection.
 
 #### Scenario: Issue a token without implicit credentials
 - **WHEN** an authorized caller explicitly creates a token

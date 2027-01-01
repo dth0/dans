@@ -5,7 +5,7 @@ Defines operator-managed, allow-only authority over whole RRsets so identities a
 ## Requirements
 
 ### Requirement: Immutable delegation resources
-DANS SHALL let operators create a delegation with an immutable resource ID, exactly one active zone binding, exactly one identity or group grantee, one or more tagged selectors, an optional non-empty record-type allowlist, and an optional non-empty change-kind allowlist. An omitted record-type allowlist SHALL mean every PowerDNS-supported RR type, including `PTR`; an omitted change-kind allowlist SHALL mean `REPLACE`, `DELETE`, `EXTEND`, and `PRUNE`. DANS MUST expose no operation that edits an existing delegation.
+Operators SHALL be able to create a delegation with an immutable ID, exactly one active zone binding, exactly one identity or group grantee, one or more tagged selectors, and optional record-type and change-kind allowlists, each non-empty if supplied. An omitted record-type allowlist SHALL mean every PowerDNS-supported RR type, including `PTR`; an omitted change-kind allowlist SHALL mean `REPLACE`, `DELETE`, `EXTEND`, and `PRUNE`. DANS MUST NOT allow edits to existing delegations.
 
 #### Scenario: Create an unrestricted-type delegation
 - **WHEN** an operator creates a delegation with one active zone binding, one grantee, at least one valid selector, and no record-type or change-kind allowlist

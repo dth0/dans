@@ -77,7 +77,7 @@ DANS SHALL accept legal PowerDNS 5.1.3 requests even where the published upstrea
 - **THEN** DANS returns `422 Unprocessable Entity` and sends no upstream request
 
 ### Requirement: Credential and forwarding-header isolation
-DANS SHALL authenticate clients with an X-API-Key header containing a DANS API token or with the explicitly supported token-backed browser credential. It MUST remove client API credentials, cookies, and all client-supplied hop-by-hop or forwarding headers before contacting PowerDNS, MUST authenticate upstream requests with only the configured PowerDNS API key, and MUST NOT expose either credential in a response or error. Every authenticated response MUST include Cache-Control no-store. Browser support MUST NOT change the pinned upstream route classes or make new browser/static routes into upstream passthroughs.
+DANS SHALL authenticate with a DANS token in X-API-Key or a supported token-backed browser credential. It MUST strip client credentials, cookies and client-supplied hop-by-hop and forwarding headers, use only the configured PowerDNS API key upstream and expose neither credential in responses or errors. Authenticated responses MUST include Cache-Control no-store. Browser support MUST NOT change pinned route classes or turn browser or static routes into upstream passthroughs.
 
 #### Scenario: Client credential replacement
 - **WHEN** an authenticated request is forwarded

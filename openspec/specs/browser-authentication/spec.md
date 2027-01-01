@@ -21,7 +21,7 @@ The console SHALL accept an existing active API token and establish browser auth
 - **THEN** the server rejects that browser credential without extending its lifetime through activity
 
 ### Requirement: Protected browser credential transport
-Browser credentials SHALL by default be delivered only in Secure, HttpOnly, host-scoped cookies with an explicit same-site policy. An explicit server-configured local HTTP development mode MAY omit Secure using a distinct cookie name; it MUST preserve HttpOnly, same-site policy, session lifetime, current authority checks, and CSRF protection. Client-controlled Host or forwarding headers MUST NOT select this mode, and the default secure mode MUST NOT accept the development cookie name. State-changing browser requests, including sign-in, sign-out, refresh requests, and DNS or management mutations, MUST reject cross-origin request forgery before changing state. Authenticated responses MUST retain Cache-Control no-store. Cookies and other client credentials MUST NOT be forwarded to PowerDNS.
+By default, DANS SHALL deliver browser credentials only in Secure, HttpOnly, host-scoped cookies with an explicit same-site policy. An explicitly server-configured local HTTP development mode MAY omit Secure using a distinct cookie name; it MUST preserve HttpOnly, same-site policy, session lifetime, current authority checks, and CSRF protection. Client-supplied Host or forwarding headers MUST NOT select this mode, and the default secure mode MUST NOT accept the development cookie name.
 
 #### Scenario: Credential cannot be read by page scripts
 - **WHEN** sign-in succeeds under the supported TLS ingress
@@ -32,6 +32,9 @@ Browser credentials SHALL by default be delivered only in Secure, HttpOnly, host
 - **WHEN** a browser that rejects Secure cookies on loopback HTTP signs in
 - **THEN** it receives a distinct host-scoped HttpOnly, SameSite=Strict cookie without Secure, can authenticate subsequent requests, and can sign out without weakening the default secure mode
 - **AND** localStorage, sessionStorage, and IndexedDB contain no authentication credential
+
+### Requirement: Browser request integrity and credential isolation
+State-changing browser requests, including sign-in, sign-out, refresh requests, and DNS or management mutations, MUST reject cross-origin request forgery before changing state. Authenticated responses MUST retain Cache-Control no-store. Cookies and other client credentials MUST NOT be forwarded to PowerDNS.
 
 #### Scenario: Cross-origin write
 - **WHEN** a cross-origin browser attempts a state-changing operation using ambient cookies

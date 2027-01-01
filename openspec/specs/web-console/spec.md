@@ -16,7 +16,7 @@ The released executable SHALL serve the console and its required assets alongsid
 - **THEN** the existing API rejection behavior remains in effect instead of receiving the application shell
 
 ### Requirement: Zone and RRset workflows
-The console SHALL provide zone listing, zone detail, and zone creation, editing, and deletion for authorized operators. Within a zone it SHALL provide the agreed indexed RRset table and creation, editing, and deletion of complete RRsets subject to current delegated or operator authority. Forms SHALL expose owner name, record type, TTL, and record values, retain relevant existing record/comment state, and use explicit Save. Reverse zones, apex owners, literal wildcard owners, and supported record types MUST retain their existing DNS semantics.
+The console SHALL let authorized operators list, inspect, create, edit and delete zones. Each zone SHALL offer the indexed RRset table and creation, editing and deletion of complete RRsets under current delegated or operator authority. Forms SHALL show owner name, record type, TTL and values, preserve relevant record and comment state and require explicit Save. Reverse zones, apex and literal wildcard owners and supported record types MUST retain their DNS semantics.
 
 #### Scenario: Operator manages a zone
 - **WHEN** an operator creates, edits, or confirms deletion of a zone through the console
@@ -32,7 +32,7 @@ The console SHALL provide zone listing, zone detail, and zone creation, editing,
 - **THEN** its values remain inspectable and editable without silently truncating, dropping, or merging them
 
 ### Requirement: Delegation and audit administration
-Operators SHALL be able to list, inspect, create, and revoke delegations and view paginated audit intents and outcomes through the console. Grantee and zone selection SHALL use existing resource IDs with human-readable labels, and creation SHALL support exact/glob selectors and optional type/change restrictions without changing their semantics. Identity/group administration UI is excluded from this release; existing resources SHALL still be selectable. Non-operators MUST NOT gain administrative data or actions through navigation or direct API calls.
+Operators SHALL be able to list, inspect, create and revoke delegations and view paginated audit intents and outcomes. The console SHALL select grantees and zones by existing IDs with readable labels and support exact/glob selectors and optional type/change restrictions without changing semantics. Existing identities and groups SHALL remain selectable without administration UI in this release. Non-operators MUST NOT gain administrative data or actions via navigation or direct API calls.
 
 #### Scenario: Create and revoke delegated authority
 - **WHEN** an operator selects an existing grantee and zone, supplies valid selectors and restrictions, and confirms the operation
