@@ -268,7 +268,11 @@ func (fake *fakePowerDNS) ServeHTTP(w http.ResponseWriter, request *http.Request
 }
 
 func (fake *fakePowerDNS) serve(w http.ResponseWriter, request *http.Request, path string, body []byte) {
-	const metadataSuffix = "/metadata/" + transferKeyMetadataKind
+	kind := transferKeyMetadataKind
+	if strings.HasSuffix(path, "/metadata/"+axfrMetadataKind) {
+		kind = axfrMetadataKind
+	}
+	metadataSuffix := "/metadata/" + kind
 	switch {
 	case path == "/tsigkeys" && request.Method == http.MethodGet && fake.raw(w, func() string { return fake.rawKeys }):
 	case path == "/tsigkeys" && request.Method == http.MethodGet:
@@ -298,7 +302,7 @@ func (fake *fakePowerDNS) serve(w http.ResponseWriter, request *http.Request, pa
 		writeFakeJSON(w, http.StatusOK, zones)
 	case strings.HasPrefix(path, "/zones/") && strings.HasSuffix(path, metadataSuffix):
 		zone := strings.TrimSuffix(strings.TrimPrefix(path, "/zones/"), metadataSuffix)
-		fake.serveMetadata(w, request, zone, body)
+		fake.serveMetadata(w, request, zone, kind, body)
 	case path == "/zones" && request.Method == http.MethodPost:
 		var zone struct {
 			Name string `json:"name"`
@@ -424,7 +428,7 @@ func (fake *fakePowerDNS) serveKey(w http.ResponseWriter, request *http.Request,
 	}
 }
 
-func (fake *fakePowerDNS) serveMetadata(w http.ResponseWriter, request *http.Request, zone string, body []byte) {
+func (fake *fakePowerDNS) serveMetadata(w http.ResponseWriter, request *http.Request, zone, kind string, body []byte) {
 	fake.mu.Lock()
 	known := slices.ContainsFunc(fake.zones, func(candidate [2]string) bool { return candidate[0] == zone })
 	failure, delay, writeStatus := fake.failMetadata[zone], fake.metadataDelay, fake.writeStatus
@@ -465,7 +469,7 @@ func (fake *fakePowerDNS) serveMetadata(w http.ResponseWriter, request *http.Req
 		if values == nil {
 			values = []string{}
 		}
-		writeFakeJSON(w, http.StatusOK, map[string]any{"kind": transferKeyMetadataKind, "metadata": values, "type": "Metadata"})
+		writeFakeJSON(w, http.StatusOK, map[string]any{"kind": kind, "metadata": values, "type": "Metadata"})
 	case request.Method == http.MethodPut:
 		var metadata api.Metadata
 		if err := json.Unmarshal(body, &metadata); err != nil || metadata.Metadata == nil {
@@ -475,7 +479,7 @@ func (fake *fakePowerDNS) serveMetadata(w http.ResponseWriter, request *http.Req
 		fake.mu.Lock()
 		fake.metadata[zone] = *metadata.Metadata
 		fake.mu.Unlock()
-		writeFakeJSON(w, http.StatusOK, map[string]any{"kind": transferKeyMetadataKind, "metadata": *metadata.Metadata, "type": "Metadata"})
+		writeFakeJSON(w, http.StatusOK, map[string]any{"kind": kind, "metadata": *metadata.Metadata, "type": "Metadata"})
 	case request.Method == http.MethodDelete:
 		fake.mu.Lock()
 		delete(fake.metadata, zone)

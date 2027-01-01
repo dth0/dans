@@ -118,6 +118,18 @@ _Avoid_: Orphan
 A TSIG key named in a zone's `TSIG-ALLOW-AXFR` metadata, allowing outbound zone transfers signed with it. Values are read live from PowerDNS; while the TSIG mode is on, each is a managed attachment, an unmanaged value, or a managed attachment missing upstream.
 _Avoid_: Zone key, DNSSEC key
 
+**AXFR source group**:
+A named set of IPv4 and IPv6 addresses or networks, optionally including `AUTO-NS` for PowerDNS to evaluate against each zone's nameservers. `AUTO-NS` can stand alone. These groups grant no DANS identity permissions. Their `ALLOW-AXFR-FROM` entries allow transfers independently of TSIG and server-wide IP allowances.
+
+**AXFR source attachment**:
+A live link from a zone to a source group. A confirmed group edit changes the desired sources of every attached zone. A zone can use several groups, with each shared source contributed only once.
+
+**Owned AXFR source**:
+A zone metadata entry DANS added or took responsibility for on explicit removal of its unmanaged contribution. DANS retains ownership until the last group drops the source and removal is confirmed.
+
+**Unmanaged AXFR source**:
+An entry present outside DANS ownership, even if it matches a group source. For example, a zone already allows `192.0.2.10`. Group A supplies that host and `AUTO-NS`; group B supplies `AUTO-NS` and `2001:db8::/48`. After detaching A, B still supplies `AUTO-NS`. After detaching B, only the original host remains because neither attachment took ownership of it.
+
 **Literal wildcard RRset**:
 An RRset whose owner name contains the DNS wildcard label `*`. It requires an exact-name delegation and is not selected implicitly by a glob wildcard.
 

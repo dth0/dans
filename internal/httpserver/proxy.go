@@ -75,6 +75,24 @@ type DANSOperations interface {
 	GetTSIGKeyUsage(http.ResponseWriter, *http.Request, string, string)
 	GetTSIGKeyDrift(http.ResponseWriter, *http.Request, string)
 	ResyncTSIGKeys(http.ResponseWriter, *http.Request, string)
+	GetAXFRMode(http.ResponseWriter, *http.Request)
+	DisableAXFRMode(http.ResponseWriter, *http.Request)
+	EnableAXFRMode(http.ResponseWriter, *http.Request)
+	ListAXFRGroups(http.ResponseWriter, *http.Request, api.TSIGServerID, api.ListAXFRGroupsParams)
+	CreateAXFRGroup(http.ResponseWriter, *http.Request, api.TSIGServerID)
+	GetAXFRDrift(http.ResponseWriter, *http.Request, api.TSIGServerID, api.GetAXFRDriftParams)
+	ResyncAXFRGroups(http.ResponseWriter, *http.Request, api.TSIGServerID)
+	DeleteAXFRGroup(http.ResponseWriter, *http.Request, api.TSIGServerID, api.GroupID)
+	GetAXFRGroup(http.ResponseWriter, *http.Request, api.TSIGServerID, api.GroupID)
+	UpdateAXFRGroup(http.ResponseWriter, *http.Request, api.TSIGServerID, api.GroupID)
+	PreviewAXFRGroup(http.ResponseWriter, *http.Request, api.TSIGServerID, api.GroupID, api.PreviewAXFRGroupParams)
+	GetAXFRGroupUsage(http.ResponseWriter, *http.Request, api.TSIGServerID, api.GroupID, api.GetAXFRGroupUsageParams)
+	ListZoneAXFRSources(http.ResponseWriter, *http.Request, api.TSIGServerID, api.TransferZoneID)
+	GetZoneAXFRDrift(http.ResponseWriter, *http.Request, api.TSIGServerID, api.TransferZoneID)
+	DetachZoneAXFRGroup(http.ResponseWriter, *http.Request, api.TSIGServerID, api.TransferZoneID, api.GroupID)
+	AttachZoneAXFRGroup(http.ResponseWriter, *http.Request, api.TSIGServerID, api.TransferZoneID, api.GroupID)
+	ResyncZoneAXFRSources(http.ResponseWriter, *http.Request, api.TSIGServerID, api.TransferZoneID)
+	RemoveUnmanagedAXFRSource(http.ResponseWriter, *http.Request, api.TSIGServerID, api.TransferZoneID, api.AXFRSourceID)
 	GetTSIGMode(http.ResponseWriter, *http.Request)
 	EnableTSIGMode(http.ResponseWriter, *http.Request)
 	DisableTSIGMode(http.ResponseWriter, *http.Request)
@@ -807,13 +825,16 @@ func (proxy *PowerDNSProxy) ListMetadata(w http.ResponseWriter, request *http.Re
 }
 
 func (proxy *PowerDNSProxy) CreateMetadata(w http.ResponseWriter, request *http.Request, serverID api.ServerId, zoneID api.ZoneId) {
-	if actor, ok := ActorFromContext(request.Context()); ok && actor.TSIGManaged {
+	if actor, ok := ActorFromContext(request.Context()); ok && (actor.TSIGManaged || actor.AXFRManaged) {
 		body, err := bufferBody(request)
 		if err != nil {
 			httpapi.WriteError(w, RequestIDFromContext(request.Context()), httpapi.NewError(httpapi.KindBadRequest, err))
 			return
 		}
-		if namesTransferKeyKind(body) && proxy.rejectManagedTSIGWrite(w, request, "powerdns.metadata.create", "powerdns_zone", proxy.UpstreamID+":"+string(zoneID), "use PUT "+dansTransferKeysRoute) {
+		if namesMetadataKind(body, axfrMetadataKind) && proxy.rejectAXFRWrite(w, request, "create", string(zoneID)) {
+			return
+		}
+		if namesMetadataKind(body, transferKeyMetadataKind) && proxy.rejectManagedTSIGWrite(w, request, "powerdns.metadata.create", "powerdns_zone", proxy.UpstreamID+":"+string(zoneID), "use PUT "+dansTransferKeysRoute) {
 			return
 		}
 	}
@@ -823,6 +844,9 @@ func (proxy *PowerDNSProxy) CreateMetadata(w http.ResponseWriter, request *http.
 }
 
 func (proxy *PowerDNSProxy) DeleteMetadata(w http.ResponseWriter, request *http.Request, serverID api.ServerId, zoneID api.ZoneId, kind string) {
+	if strings.EqualFold(kind, axfrMetadataKind) && proxy.rejectAXFRWrite(w, request, "delete", string(zoneID)) {
+		return
+	}
 	if strings.EqualFold(kind, transferKeyMetadataKind) &&
 		proxy.rejectManagedTSIGWrite(w, request, "powerdns.metadata.delete", "powerdns_zone", proxy.UpstreamID+":"+string(zoneID), "use DELETE "+dansTransferKeysRoute) {
 		return
@@ -839,6 +863,9 @@ func (proxy *PowerDNSProxy) GetMetadata(w http.ResponseWriter, request *http.Req
 }
 
 func (proxy *PowerDNSProxy) ModifyMetadata(w http.ResponseWriter, request *http.Request, serverID api.ServerId, zoneID api.ZoneId, kind string) {
+	if strings.EqualFold(kind, axfrMetadataKind) && proxy.rejectAXFRWrite(w, request, "update", string(zoneID)) {
+		return
+	}
 	if strings.EqualFold(kind, transferKeyMetadataKind) &&
 		proxy.rejectManagedTSIGWrite(w, request, "powerdns.metadata.update", "powerdns_zone", proxy.UpstreamID+":"+string(zoneID), "use PUT or DELETE "+dansTransferKeysRoute) {
 		return

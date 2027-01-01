@@ -93,3 +93,10 @@ GRANT UPDATE (mode, epoch, changed_by_identity_id, changed_at)
     ON TABLE :"schema_name".tsig_mode TO :"runtime_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE :"schema_name".tsig_managed_keys TO :"runtime_role";
 GRANT SELECT, INSERT, DELETE ON TABLE :"schema_name".tsig_managed_attachments TO :"runtime_role";
+
+REVOKE ALL PRIVILEGES ON TABLE :"schema_name".axfr_mode, :"schema_name".axfr_source_groups, :"schema_name".axfr_attachments, :"schema_name".axfr_owned_sources FROM PUBLIC, :"runtime_role";
+GRANT SELECT ON TABLE :"schema_name".axfr_mode TO :"runtime_role";
+GRANT UPDATE (mode, epoch, changed_by_identity_id, changed_at)
+    ON TABLE :"schema_name".axfr_mode TO :"runtime_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE :"schema_name".axfr_source_groups TO :"runtime_role";
+GRANT SELECT, INSERT, DELETE ON TABLE :"schema_name".axfr_attachments, :"schema_name".axfr_owned_sources TO :"runtime_role";

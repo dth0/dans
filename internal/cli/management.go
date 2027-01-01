@@ -19,6 +19,8 @@ func newManagementCommands(options Options) []*cobra.Command {
 		newMeCommand(options),
 		newZonesCommand(options),
 		newRRSetsCommand(options),
+		newAXFRCommand(options),
+		newAXFRGroupsCommand(options),
 		newTSIGCommand(options),
 		newTSIGKeysCommand(options),
 		newHealthCommand(options),

@@ -18,6 +18,45 @@ type APIToken struct {
 	CreatedAt  pgtype.Timestamptz `db:"created_at"`
 }
 
+type AXFRAttachment struct {
+	Epoch               int64              `db:"epoch"`
+	Upstream            string             `db:"upstream"`
+	ZoneName            string             `db:"zone_name"`
+	GroupID             string             `db:"group_id"`
+	CreatedByIdentityID string             `db:"created_by_identity_id"`
+	CreatedAt           pgtype.Timestamptz `db:"created_at"`
+}
+
+type AXFRMode struct {
+	Singleton           bool               `db:"singleton"`
+	Mode                string             `db:"mode"`
+	Epoch               int64              `db:"epoch"`
+	ChangedByIdentityID *string            `db:"changed_by_identity_id"`
+	ChangedAt           pgtype.Timestamptz `db:"changed_at"`
+}
+
+type AXFROwnedSource struct {
+	Epoch    int64  `db:"epoch"`
+	Upstream string `db:"upstream"`
+	ZoneName string `db:"zone_name"`
+	Source   string `db:"source"`
+	RawValue string `db:"raw_value"`
+}
+
+type AXFRSourceGroup struct {
+	ID                  string             `db:"id"`
+	Upstream            string             `db:"upstream"`
+	Name                string             `db:"name"`
+	Description         string             `db:"description"`
+	Sources             []string           `db:"sources"`
+	AutoNS              bool               `db:"auto_ns"`
+	Revision            int64              `db:"revision"`
+	CreatedByIdentityID string             `db:"created_by_identity_id"`
+	CreatedAt           pgtype.Timestamptz `db:"created_at"`
+	UpdatedByIdentityID string             `db:"updated_by_identity_id"`
+	UpdatedAt           pgtype.Timestamptz `db:"updated_at"`
+}
+
 type AuditEvent struct {
 	ID                   string             `db:"id"`
 	OccurredAt           pgtype.Timestamptz `db:"occurred_at"`

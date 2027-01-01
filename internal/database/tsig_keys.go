@@ -534,6 +534,7 @@ func (s *Store) RecordTSIGKeyReveal(ctx context.Context, actor Actor, upstream s
 // the mode is on. Details must not contain secrets or request bodies.
 type TSIGWriteRejection struct {
 	Operation  string
+	AXFRSource bool
 	TargetKind string
 	TargetID   string
 }
@@ -551,7 +552,11 @@ func (s *Store) RecordTSIGWriteRejection(ctx context.Context, actor Actor, rejec
 		return fmt.Errorf("%w: begin TSIG write rejection audit: %v", ErrAuditUnavailable, err)
 	}
 	defer rollback(tx)
-	if err := recordManagementAudit(ctx, New(tx), actor, "dans.powerdns_tsig_write.rejected", rejection.TargetKind,
+	action := "dans.powerdns_tsig_write.rejected"
+	if rejection.AXFRSource {
+		action = "dans.powerdns_axfr_write.rejected"
+	}
+	if err := recordManagementAudit(ctx, New(tx), actor, action, rejection.TargetKind,
 		rejection.TargetID, map[string]any{"operation": rejection.Operation}); err != nil {
 		return err
 	}

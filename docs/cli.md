@@ -166,6 +166,34 @@ dans rrsets add-value reverse.example. \
 
 Zone and RRset deletion require `--confirm` and never prompt. If confirmation is absent, no request is sent.
 
+### AXFR source groups
+
+Operator commands use only the DANS API. The server ID defaults to `localhost`, the only supported value. `DANS_FEATURE_MODE_ALLOWED=true` permits independent enabling of this mode. Disabling does not remove grants; a new enable keeps definitions but drops ownership and attachments.
+
+```text
+dans axfr mode show
+dans axfr mode enable --confirm
+dans axfr-groups create --name secondaries --source 192.0.2.10 --source 2001:db8::/48 --auto-ns
+dans axfr-groups create --name nameservers --auto-ns
+dans axfr-groups list --name-prefix sec --limit 10
+dans axfr-groups get GROUP_ID
+dans zones axfr-sources attach ZONE_ID GROUP_ID
+dans zones axfr-sources list ZONE_ID
+dans axfr-groups usage GROUP_ID
+dans axfr-groups preview GROUP_ID --name secondaries --source 192.0.2.20 --auto-ns
+dans axfr-groups update GROUP_ID --name secondaries --source 192.0.2.20 --auto-ns --preview-id REVIEW_ID --confirm
+dans axfr-groups drift
+dans axfr-groups resync --confirm
+dans zones axfr-sources drift ZONE_ID
+dans zones axfr-sources resync ZONE_ID --confirm
+dans zones axfr-sources remove-unmanaged ZONE_ID SOURCE_ID --confirm
+dans zones axfr-sources detach ZONE_ID GROUP_ID --confirm
+dans axfr-groups delete GROUP_ID --confirm
+dans axfr mode disable --confirm
+```
+
+Preview and update take the **full** definition including optional `--description`. Review every page with `--limit` and `--cursor` before updating. List, usage and deployment drift also accept these flags. Use `remove_id` from the zone view for `SOURCE_ID`. A partial rollout exits 1 and prints progress to stderr. Inspect drift instead of replaying the edit.
+
 ### TSIG keys and zone transfer keys
 
 These commands are operator-only and use the public DANS API. The `tsig-keys` and `zones transfer-keys` groups accept `--server SERVER_ID`, which must be `localhost` (the default), and all commands accept the common configuration flags above, including `--endpoint`, `--api-token-file`, and `--output text|json`. A key ID is the PowerDNS key ID shown by `list` (for example `my=5Fkey.` for the key `my_key`) or the plain key name. Case, the hex case of `=XX` escapes, and a missing trailing dot are normalized.

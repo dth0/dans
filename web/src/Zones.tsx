@@ -23,6 +23,7 @@ import {
 } from "./domain.ts";
 import { liveRRset, RecordEditor } from "./RecordEditor.tsx";
 import { TransferKeys } from "./TSIGKeys.tsx";
+import { ZoneAXFR } from "./AXFRGroups.tsx";
 export function Zones({
   route,
   identity,
@@ -127,6 +128,9 @@ export function Zones({
             notify={notify}
           />
           {identity.operator && <TransferKeys key={zone.id} zoneId={zone.id} />}
+          {identity.operator && (
+            <ZoneAXFR key={"axfr:" + zone.id} zoneId={zone.id} />
+          )}
         </>
       ) : (
         <Table

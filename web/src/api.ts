@@ -62,9 +62,8 @@ function rateLimitError(
 }
 export interface RequestOptions {
   /**
-   * The route answers 503 only before anything is forwarded, so a 503 that
-   * carries a DANS error body is a definite refusal rather than an unknown
-   * outcome.
+   * A DANS 503 identifies a definite refusal of the failed step, not an
+   * uncertain write. Earlier steps may still have committed.
    */
   unavailableIsRefusal?: boolean;
   /**
@@ -229,16 +228,18 @@ export interface ZoneTransferKeyList {
   zone_id: string;
   items: ZoneTransferKey[];
 }
-export interface TSIGMode {
+export interface FeatureMode {
   mode: "off" | "on";
   epoch: number;
   enable_allowed: boolean;
   changed_by: string | null;
   changed_at: string | null;
 }
-export interface TSIGModeSwitch extends TSIGMode {
+export type TSIGMode = FeatureMode;
+export interface FeatureModeSwitch extends FeatureMode {
   changed: boolean;
 }
+export type TSIGModeSwitch = FeatureModeSwitch;
 export interface TSIGDriftItem {
   kind: "key" | "attachment";
   status:
@@ -350,3 +351,115 @@ export const resyncZoneTransferKeys = (zone: string) =>
     { method: "POST" },
     managedChange,
   );
+
+export type AXFRDefinition = {
+  name: string;
+  description: string;
+  sources: string[];
+  auto_ns: boolean;
+};
+export type SourceGroup = AXFRDefinition & { id: string; revision: number };
+export type Source = {
+  value: string;
+  groups: string[];
+  unmanaged: boolean;
+  remove_id?: string;
+  status: "present" | "missing" | "obsolete";
+};
+export type ZoneSources = {
+  zone: string;
+  groups: SourceGroup[];
+  sources: Source[];
+};
+export type SourceDelta = {
+  zone: string;
+  add: string[];
+  remove: string[];
+  retained: string[];
+  unmanaged: string[];
+};
+export type SourceReport = {
+  zones: SourceDelta[];
+  next_cursor: string | null;
+  preview_id?: string;
+};
+export type SourceProgress = {
+  applied: string[];
+  unchanged: string[];
+  unattempted: string[];
+  failed?: string;
+  unknown?: string;
+};
+
+const axfrModePath = "/dans/axfr-mode";
+export const axfrGroupsPath = "/dans/servers/localhost/axfr-groups";
+const axfrGroup = (id: string) => axfrGroupsPath + "/" + encodeURIComponent(id);
+const axfrZone = (id: string) =>
+  "/dans/servers/localhost/zones/" + encodeURIComponent(id) + "/axfr-sources";
+const axfrChange = async <T>(path: string, method: string, body?: unknown) => {
+  const result = await request<T>(
+    path,
+    { method, body: JSON.stringify(body) },
+    managedChange,
+  );
+  if (!result)
+    throw new APIError(
+      "Incomplete response. Check current state before another change.",
+      200,
+      true,
+    );
+  return result;
+};
+export const sourcesAPI = {
+  mode: () => request<FeatureModeSwitch>(axfrModePath),
+  switchMode: (on: boolean) =>
+    request<FeatureModeSwitch>(
+      axfrModePath + (on ? "/enable" : "/disable"),
+      { method: "POST" },
+      { uncertainDetail: true },
+    ),
+  create: (def: AXFRDefinition) =>
+    axfrChange<SourceGroup>(axfrGroupsPath, "POST", def),
+  delete: (id: string) =>
+    request<void>(axfrGroup(id), { method: "DELETE" }, managedChange),
+  usage: (id: string, cursor: string) =>
+    request<{ zones: string[]; next_cursor: string | null }>(
+      queryPath(axfrGroup(id) + "/usage", { cursor }),
+    ),
+  preview: (id: string, def: AXFRDefinition, cursor: string) =>
+    axfrChange<SourceReport>(
+      queryPath(axfrGroup(id) + "/preview", { cursor }),
+      "POST",
+      def,
+    ),
+  update: (id: string, definition: AXFRDefinition, preview_id: string) =>
+    axfrChange<SourceProgress>(axfrGroup(id), "PUT", {
+      definition,
+      preview_id,
+    }),
+  zone: (id: string) => request<ZoneSources>(axfrZone(id)),
+  attach: (id: string, g: string) =>
+    axfrChange<ZoneSources>(
+      axfrZone(id) + "/groups/" + encodeURIComponent(g),
+      "PUT",
+    ),
+  detach: (id: string, g: string) =>
+    axfrChange<ZoneSources>(
+      axfrZone(id) + "/groups/" + encodeURIComponent(g),
+      "DELETE",
+    ),
+  remove: (id: string, source: string) =>
+    axfrChange<ZoneSources>(
+      axfrZone(id) + "/unmanaged/" + encodeURIComponent(source),
+      "DELETE",
+    ),
+  drift: (id: string | undefined, cursor: string) =>
+    request<SourceReport>(
+      queryPath((id ? axfrZone(id) : axfrGroupsPath) + "/drift", { cursor }),
+    ),
+  resync: (id?: string) =>
+    axfrChange<SourceProgress>(
+      (id ? axfrZone(id) : axfrGroupsPath) + "/resync",
+      "POST",
+    ),
+};

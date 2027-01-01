@@ -14,6 +14,8 @@ Both examples enable per-identity rate limiting and run their own Redis for it. 
 
 Managed TSIG mode is off in both examples. To let operators turn it on, set `DANS_FEATURE_MODE_ALLOWED=true` on every DANS instance, then run `dans tsig mode enable --confirm`. The setting allows enabling any feature mode, and only allows it; the mode is stored in PostgreSQL, so once it has been turned on, database backups hold live TSIG secrets, also after it is turned off until the next turn-on deletes them. See [feature modes](../docs/cli.md#feature-modes).
 
+Managed AXFR source mode also defaults to off. The same `DANS_FEATURE_MODE_ALLOWED=true` gate permits `POST /api/v1/dans/axfr-mode/enable` independently of TSIG. Disabling does not revoke access. Re-enabling retains group definitions but discards attachments and ownership; inspect existing permissions before attaching groups again. See [managed AXFR sources](../docs/api.md#managed-axfr-sources).
+
 Generate one random password and write it into two secret files: the Redis URL for DANS and the ACL file for Redis.
 
 ```sh

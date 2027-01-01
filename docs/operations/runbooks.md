@@ -156,6 +156,18 @@ Then choose exactly one operator action:
 
 A rebind creates a new generation with no inherited delegations. Never reactivate the retired binding or copy its old grants; create new delegations only after independently reviewing the new zone lifetime.
 
+## Recover an AXFR source rollout
+
+Alert on `dans.powerdns_axfr_write.rejected`: a client tried to change `ALLOW-AXFR-FROM` through the PowerDNS-compatible API while managed AXFR source mode was on. Move the client to the managed zone routes.
+
+A group update is saved before its per-zone writes. If A succeeded, B failed or is unknown, and C was not attempted, do not assume the old access was revoked on B or C. Inspect the saved group and its usage, the audit outcomes and `dans axfr-groups drift`. A failed read means unknown, not clean. Review pending removals first. Confirm that each zone still represents the same zone lifetime, especially after any direct upstream delete and recreation that DANS could not observe.
+
+Check whether a missing source was intentionally revoked before resyncing, since resync restores it. If the only drift is missing sources supplied exclusively by one group, you can detach that group without restoring them. This also lets you undo a saved attachment that PowerDNS rejected. Missing sources needed by other groups or already obsolete entries still block detach. Any managed drift blocks attach.
+
+If PowerDNS confirms a zone has vanished, detach its recorded groups. If a failed final detach left only ownership, run a zone-scoped resync to clear it, then repeat the deployment drift check.
+
+Use `dans zones axfr-sources resync ZONE_ID --confirm` for one reviewed zone or `dans axfr-groups resync --confirm` for all recorded zones. Re-read drift and verify transfers from expected and removed clients. A pre-existing address, `AUTO-NS`, server-wide allowance or TSIG can still authorize a transfer independently. Never reset the mode as a repair: it leaves upstream grants intact and forgets ownership on re-enable. After restoring a matched backup pair, inspect drift before making changes. See [AXFR sources](../api.md#managed-axfr-sources).
+
 ## TSIG keys and direct PowerDNS writes
 
 Whether DANS manages TSIG keys is a deployment-wide **TSIG mode**, stored in the database and `off` by default. See [the API reference](../api.md#tsig-keys-and-transfer-keys) for what each mode does and [ADR-0015](../adr/0015-store-tsig-secrets-in-managed-mode.md) for why secrets are stored.

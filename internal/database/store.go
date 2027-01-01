@@ -51,6 +51,8 @@ type Actor struct {
 	// authorization snapshot.
 	TSIGManaged bool
 	TSIGEpoch   int64
+	AXFRManaged bool
+	AXFREpoch   int64
 }
 
 // Authenticate resolves current API-token or browser-session state in one statement.
@@ -76,6 +78,8 @@ func (s *Store) Authenticate(ctx context.Context, token string) (Actor, error) {
 
 		TSIGManaged: row.TsigManaged,
 		TSIGEpoch:   row.TsigEpoch,
+		AXFRManaged: row.AXFRManaged,
+		AXFREpoch:   row.AXFREpoch,
 	}, nil
 }
 

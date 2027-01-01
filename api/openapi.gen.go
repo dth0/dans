@@ -26,6 +26,27 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AXFRSourceStatus.
+const (
+	Missing  AXFRSourceStatus = "missing"
+	Obsolete AXFRSourceStatus = "obsolete"
+	Present  AXFRSourceStatus = "present"
+)
+
+// Valid indicates whether the value is a known member of the AXFRSourceStatus enum.
+func (e AXFRSourceStatus) Valid() bool {
+	switch e {
+	case Missing:
+		return true
+	case Obsolete:
+		return true
+	case Present:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CryptokeyKeytype.
 const (
 	Csk CryptokeyKeytype = "csk"
@@ -720,6 +741,96 @@ func (e ListZoneBindingsParamsStatus) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// AXFRDefinition defines model for AXFRDefinition.
+type AXFRDefinition struct {
+	AutoNs      *bool     `json:"auto_ns,omitempty"`
+	Description *string   `json:"description,omitempty"`
+	Name        string    `json:"name"`
+	Sources     *[]string `json:"sources,omitempty"`
+}
+
+// AXFRDelta defines model for AXFRDelta.
+type AXFRDelta struct {
+	Add       []string `json:"add"`
+	Remove    []string `json:"remove"`
+	Retained  []string `json:"retained"`
+	Unmanaged []string `json:"unmanaged"`
+	Zone      string   `json:"zone"`
+}
+
+// AXFRFailure defines model for AXFRFailure.
+type AXFRFailure struct {
+	Error    string        `json:"error"`
+	Errors   *[]string     `json:"errors,omitempty"`
+	Progress *AXFRProgress `json:"progress,omitempty"`
+}
+
+// AXFRGroup defines model for AXFRGroup.
+type AXFRGroup struct {
+	AutoNs      bool       `json:"auto_ns"`
+	Description string     `json:"description"`
+	Id          ResourceID `json:"id"`
+	Name        string     `json:"name"`
+	Revision    int64      `json:"revision"`
+	Sources     []string   `json:"sources"`
+}
+
+// AXFRGroupPage defines model for AXFRGroupPage.
+type AXFRGroupPage struct {
+	Items      []AXFRGroup                       `json:"items"`
+	NextCursor nullable.Nullable[NullableString] `json:"next_cursor"`
+}
+
+// AXFRMode defines model for AXFRMode.
+type AXFRMode = TSIGModeSwitch
+
+// AXFRProgress defines model for AXFRProgress.
+type AXFRProgress struct {
+	Applied     []string `json:"applied"`
+	Failed      *string  `json:"failed,omitempty"`
+	Unattempted []string `json:"unattempted"`
+	Unchanged   []string `json:"unchanged"`
+	Unknown     *string  `json:"unknown,omitempty"`
+}
+
+// AXFRReport defines model for AXFRReport.
+type AXFRReport struct {
+	NextCursor nullable.Nullable[NullableString] `json:"next_cursor"`
+	PreviewId  *string                           `json:"preview_id,omitempty"`
+	Zones      []AXFRDelta                       `json:"zones"`
+}
+
+// AXFRSource defines model for AXFRSource.
+type AXFRSource struct {
+	Groups    []string         `json:"groups"`
+	RemoveId  *string          `json:"remove_id,omitempty"`
+	Status    AXFRSourceStatus `json:"status"`
+	Unmanaged bool             `json:"unmanaged"`
+	Value     string           `json:"value"`
+}
+
+// AXFRSourceStatus defines model for AXFRSource.Status.
+type AXFRSourceStatus string
+
+// AXFRUpdate defines model for AXFRUpdate.
+type AXFRUpdate struct {
+	Definition AXFRDefinition `json:"definition"`
+	PreviewId  string         `json:"preview_id"`
+}
+
+// AXFRUsage defines model for AXFRUsage.
+type AXFRUsage struct {
+	NextCursor nullable.Nullable[NullableString] `json:"next_cursor"`
+	Zones      []string                          `json:"zones"`
+}
+
+// AXFRZone defines model for AXFRZone.
+type AXFRZone struct {
+	Groups  []AXFRGroup  `json:"groups"`
+	Sources []AXFRSource `json:"sources"`
+	Zone    string       `json:"zone"`
 }
 
 // AuditEvent defines model for AuditEvent.
@@ -1641,6 +1752,12 @@ type ZoneTransferKeyList struct {
 	ZoneId string            `json:"zone_id"`
 }
 
+// AXFRCursor defines model for AXFRCursor.
+type AXFRCursor = string
+
+// AXFRSourceID defines model for AXFRSourceID.
+type AXFRSourceID = string
+
 // Cursor defines model for Cursor.
 type Cursor = string
 
@@ -1798,6 +1915,31 @@ type ListCurrentIdentityTokensParams struct {
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// ListAXFRGroupsParams defines parameters for ListAXFRGroups.
+type ListAXFRGroupsParams struct {
+	Limit      *Limit      `form:"limit,omitempty" json:"limit,omitempty"`
+	Cursor     *AXFRCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+	NamePrefix *string     `form:"name_prefix,omitempty" json:"name_prefix,omitempty"`
+}
+
+// GetAXFRDriftParams defines parameters for GetAXFRDrift.
+type GetAXFRDriftParams struct {
+	Limit  *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// PreviewAXFRGroupParams defines parameters for PreviewAXFRGroup.
+type PreviewAXFRGroupParams struct {
+	Limit  *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// GetAXFRGroupUsageParams defines parameters for GetAXFRGroupUsage.
+type GetAXFRGroupUsageParams struct {
+	Limit  *Limit      `form:"limit,omitempty" json:"limit,omitempty"`
+	Cursor *AXFRCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // ListTSIGKeyDescriptionsParams defines parameters for ListTSIGKeyDescriptions.
 type ListTSIGKeyDescriptionsParams struct {
 	Limit  *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
@@ -1926,6 +2068,15 @@ type CreateIdentityTokenJSONRequestBody = TokenCreate
 
 // CreateCurrentIdentityTokenJSONRequestBody defines body for CreateCurrentIdentityToken for application/json ContentType.
 type CreateCurrentIdentityTokenJSONRequestBody = TokenCreate
+
+// CreateAXFRGroupJSONRequestBody defines body for CreateAXFRGroup for application/json ContentType.
+type CreateAXFRGroupJSONRequestBody = AXFRDefinition
+
+// UpdateAXFRGroupJSONRequestBody defines body for UpdateAXFRGroup for application/json ContentType.
+type UpdateAXFRGroupJSONRequestBody = AXFRUpdate
+
+// PreviewAXFRGroupJSONRequestBody defines body for PreviewAXFRGroup for application/json ContentType.
+type PreviewAXFRGroupJSONRequestBody = AXFRDefinition
 
 // CreateDescribedTSIGKeyJSONRequestBody defines body for CreateDescribedTSIGKey for application/json ContentType.
 type CreateDescribedTSIGKeyJSONRequestBody = TSIGKeyCreate
@@ -2342,6 +2493,15 @@ type ClientInterface interface {
 	// Traverses live history in bounded pages, reauthenticating before each page. An interrupted transfer is incomplete; no cross-page snapshot is promised.
 	ExportAuditEvents(ctx context.Context, params *ExportAuditEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetAXFRMode performs a GET /dans/axfr-mode (the `GetAXFRMode` operationId) request.
+	GetAXFRMode(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DisableAXFRMode performs a POST /dans/axfr-mode/disable (the `DisableAXFRMode` operationId) request.
+	DisableAXFRMode(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// EnableAXFRMode performs a POST /dans/axfr-mode/enable (the `EnableAXFRMode` operationId) request.
+	EnableAXFRMode(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListDelegations performs a GET /dans/delegations (the `ListDelegations` operationId) request.
 	ListDelegations(ctx context.Context, params *ListDelegationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -2461,6 +2621,48 @@ type ClientInterface interface {
 	// RevokeCurrentIdentityToken performs a DELETE /dans/me/tokens/{token_id} (the `RevokeCurrentIdentityToken` operationId) request.
 	RevokeCurrentIdentityToken(ctx context.Context, tokenId TokenID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListAXFRGroups performs a GET /dans/servers/{server_id}/axfr-groups (the `ListAXFRGroups` operationId) request.
+	ListAXFRGroups(ctx context.Context, serverId TSIGServerID, params *ListAXFRGroupsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateAXFRGroupWithBody performs a POST /dans/servers/{server_id}/axfr-groups (the `CreateAXFRGroup` operationId) request,
+	// with any type of body and a specified content type.
+	CreateAXFRGroupWithBody(ctx context.Context, serverId TSIGServerID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateAXFRGroup performs a POST /dans/servers/{server_id}/axfr-groups (the `CreateAXFRGroup` operationId) request.
+	// Takes a body of the `application/json` content type.
+	CreateAXFRGroup(ctx context.Context, serverId TSIGServerID, body CreateAXFRGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAXFRDrift performs a GET /dans/servers/{server_id}/axfr-groups/drift (the `GetAXFRDrift` operationId) request.
+	GetAXFRDrift(ctx context.Context, serverId TSIGServerID, params *GetAXFRDriftParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ResyncAXFRGroups performs a POST /dans/servers/{server_id}/axfr-groups/resync (the `ResyncAXFRGroups` operationId) request.
+	ResyncAXFRGroups(ctx context.Context, serverId TSIGServerID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteAXFRGroup performs a DELETE /dans/servers/{server_id}/axfr-groups/{group_id} (the `DeleteAXFRGroup` operationId) request.
+	DeleteAXFRGroup(ctx context.Context, serverId TSIGServerID, groupId GroupID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAXFRGroup performs a GET /dans/servers/{server_id}/axfr-groups/{group_id} (the `GetAXFRGroup` operationId) request.
+	GetAXFRGroup(ctx context.Context, serverId TSIGServerID, groupId GroupID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateAXFRGroupWithBody performs a PUT /dans/servers/{server_id}/axfr-groups/{group_id} (the `UpdateAXFRGroup` operationId) request,
+	// with any type of body and a specified content type.
+	UpdateAXFRGroupWithBody(ctx context.Context, serverId TSIGServerID, groupId GroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateAXFRGroup performs a PUT /dans/servers/{server_id}/axfr-groups/{group_id} (the `UpdateAXFRGroup` operationId) request.
+	// Takes a body of the `application/json` content type.
+	UpdateAXFRGroup(ctx context.Context, serverId TSIGServerID, groupId GroupID, body UpdateAXFRGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PreviewAXFRGroupWithBody performs a POST /dans/servers/{server_id}/axfr-groups/{group_id}/preview (the `PreviewAXFRGroup` operationId) request,
+	// with any type of body and a specified content type.
+	PreviewAXFRGroupWithBody(ctx context.Context, serverId TSIGServerID, groupId GroupID, params *PreviewAXFRGroupParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PreviewAXFRGroup performs a POST /dans/servers/{server_id}/axfr-groups/{group_id}/preview (the `PreviewAXFRGroup` operationId) request.
+	// Takes a body of the `application/json` content type.
+	PreviewAXFRGroup(ctx context.Context, serverId TSIGServerID, groupId GroupID, params *PreviewAXFRGroupParams, body PreviewAXFRGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAXFRGroupUsage performs a GET /dans/servers/{server_id}/axfr-groups/{group_id}/usage (the `GetAXFRGroupUsage` operationId) request.
+	GetAXFRGroupUsage(ctx context.Context, serverId TSIGServerID, groupId GroupID, params *GetAXFRGroupUsageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListTSIGKeyDescriptions performs a GET /dans/servers/{server_id}/tsig-keys (the `ListTSIGKeyDescriptions` operationId) request.
 	//
 	// Lists managed keys merged with the keys present only in PowerDNS, marked managed or unmanaged, in key ID order. No secret is returned. Returns 409 while managed TSIG mode is off.
@@ -2529,6 +2731,24 @@ type ClientInterface interface {
 	//
 	// Reads every current zone's TSIG-ALLOW-AXFR on demand. Returns 503 rather than an unreferenced result when any read fails.
 	GetTSIGKeyUsage(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListZoneAXFRSources performs a GET /dans/servers/{server_id}/zones/{zone_id}/axfr-sources (the `ListZoneAXFRSources` operationId) request.
+	ListZoneAXFRSources(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetZoneAXFRDrift performs a GET /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/drift (the `GetZoneAXFRDrift` operationId) request.
+	GetZoneAXFRDrift(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DetachZoneAXFRGroup performs a DELETE /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/groups/{group_id} (the `DetachZoneAXFRGroup` operationId) request.
+	DetachZoneAXFRGroup(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, groupId GroupID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AttachZoneAXFRGroup performs a PUT /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/groups/{group_id} (the `AttachZoneAXFRGroup` operationId) request.
+	AttachZoneAXFRGroup(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, groupId GroupID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ResyncZoneAXFRSources performs a POST /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/resync (the `ResyncZoneAXFRSources` operationId) request.
+	ResyncZoneAXFRSources(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RemoveUnmanagedAXFRSource performs a DELETE /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/unmanaged/{source_id} (the `RemoveUnmanagedAXFRSource` operationId) request.
+	RemoveUnmanagedAXFRSource(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, sourceId AXFRSourceID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// BrowseRRsets performs a GET /dans/servers/{server_id}/zones/{zone_id}/rrsets (the `BrowseRRsets` operationId) request.
 	BrowseRRsets(ctx context.Context, serverId string, zoneId string, params *BrowseRRsetsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -3045,6 +3265,45 @@ func (c *Client) ExportAuditEvents(ctx context.Context, params *ExportAuditEvent
 	return c.Client.Do(req)
 }
 
+// GetAXFRMode performs a GET /dans/axfr-mode (the `GetAXFRMode` operationId) request.
+func (c *Client) GetAXFRMode(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAXFRModeRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DisableAXFRMode performs a POST /dans/axfr-mode/disable (the `DisableAXFRMode` operationId) request.
+func (c *Client) DisableAXFRMode(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDisableAXFRModeRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// EnableAXFRMode performs a POST /dans/axfr-mode/enable (the `EnableAXFRMode` operationId) request.
+func (c *Client) EnableAXFRMode(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewEnableAXFRModeRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListDelegations performs a GET /dans/delegations (the `ListDelegations` operationId) request.
 func (c *Client) ListDelegations(ctx context.Context, params *ListDelegationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListDelegationsRequest(c.Server, params)
@@ -3514,6 +3773,168 @@ func (c *Client) RevokeCurrentIdentityToken(ctx context.Context, tokenId TokenID
 	return c.Client.Do(req)
 }
 
+// ListAXFRGroups performs a GET /dans/servers/{server_id}/axfr-groups (the `ListAXFRGroups` operationId) request.
+func (c *Client) ListAXFRGroups(ctx context.Context, serverId TSIGServerID, params *ListAXFRGroupsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListAXFRGroupsRequest(c.Server, serverId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateAXFRGroupWithBody performs a POST /dans/servers/{server_id}/axfr-groups (the `CreateAXFRGroup` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) CreateAXFRGroupWithBody(ctx context.Context, serverId TSIGServerID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAXFRGroupRequestWithBody(c.Server, serverId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateAXFRGroup performs a POST /dans/servers/{server_id}/axfr-groups (the `CreateAXFRGroup` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) CreateAXFRGroup(ctx context.Context, serverId TSIGServerID, body CreateAXFRGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateAXFRGroupRequest(c.Server, serverId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetAXFRDrift performs a GET /dans/servers/{server_id}/axfr-groups/drift (the `GetAXFRDrift` operationId) request.
+func (c *Client) GetAXFRDrift(ctx context.Context, serverId TSIGServerID, params *GetAXFRDriftParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAXFRDriftRequest(c.Server, serverId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ResyncAXFRGroups performs a POST /dans/servers/{server_id}/axfr-groups/resync (the `ResyncAXFRGroups` operationId) request.
+func (c *Client) ResyncAXFRGroups(ctx context.Context, serverId TSIGServerID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewResyncAXFRGroupsRequest(c.Server, serverId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteAXFRGroup performs a DELETE /dans/servers/{server_id}/axfr-groups/{group_id} (the `DeleteAXFRGroup` operationId) request.
+func (c *Client) DeleteAXFRGroup(ctx context.Context, serverId TSIGServerID, groupId GroupID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteAXFRGroupRequest(c.Server, serverId, groupId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetAXFRGroup performs a GET /dans/servers/{server_id}/axfr-groups/{group_id} (the `GetAXFRGroup` operationId) request.
+func (c *Client) GetAXFRGroup(ctx context.Context, serverId TSIGServerID, groupId GroupID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAXFRGroupRequest(c.Server, serverId, groupId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateAXFRGroupWithBody performs a PUT /dans/servers/{server_id}/axfr-groups/{group_id} (the `UpdateAXFRGroup` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) UpdateAXFRGroupWithBody(ctx context.Context, serverId TSIGServerID, groupId GroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateAXFRGroupRequestWithBody(c.Server, serverId, groupId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateAXFRGroup performs a PUT /dans/servers/{server_id}/axfr-groups/{group_id} (the `UpdateAXFRGroup` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) UpdateAXFRGroup(ctx context.Context, serverId TSIGServerID, groupId GroupID, body UpdateAXFRGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateAXFRGroupRequest(c.Server, serverId, groupId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PreviewAXFRGroupWithBody performs a POST /dans/servers/{server_id}/axfr-groups/{group_id}/preview (the `PreviewAXFRGroup` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) PreviewAXFRGroupWithBody(ctx context.Context, serverId TSIGServerID, groupId GroupID, params *PreviewAXFRGroupParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreviewAXFRGroupRequestWithBody(c.Server, serverId, groupId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PreviewAXFRGroup performs a POST /dans/servers/{server_id}/axfr-groups/{group_id}/preview (the `PreviewAXFRGroup` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) PreviewAXFRGroup(ctx context.Context, serverId TSIGServerID, groupId GroupID, params *PreviewAXFRGroupParams, body PreviewAXFRGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreviewAXFRGroupRequest(c.Server, serverId, groupId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetAXFRGroupUsage performs a GET /dans/servers/{server_id}/axfr-groups/{group_id}/usage (the `GetAXFRGroupUsage` operationId) request.
+func (c *Client) GetAXFRGroupUsage(ctx context.Context, serverId TSIGServerID, groupId GroupID, params *GetAXFRGroupUsageParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAXFRGroupUsageRequest(c.Server, serverId, groupId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListTSIGKeyDescriptions performs a GET /dans/servers/{server_id}/tsig-keys (the `ListTSIGKeyDescriptions` operationId) request.
 //
 // Lists managed keys merged with the keys present only in PowerDNS, marked managed or unmanaged, in key ID order. No secret is returned. Returns 409 while managed TSIG mode is off.
@@ -3703,6 +4124,84 @@ func (c *Client) RotateTSIGKey(ctx context.Context, serverId TSIGServerID, tsigK
 // Reads every current zone's TSIG-ALLOW-AXFR on demand. Returns 503 rather than an unreferenced result when any read fails.
 func (c *Client) GetTSIGKeyUsage(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetTSIGKeyUsageRequest(c.Server, serverId, tsigKeyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListZoneAXFRSources performs a GET /dans/servers/{server_id}/zones/{zone_id}/axfr-sources (the `ListZoneAXFRSources` operationId) request.
+func (c *Client) ListZoneAXFRSources(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListZoneAXFRSourcesRequest(c.Server, serverId, zoneId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetZoneAXFRDrift performs a GET /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/drift (the `GetZoneAXFRDrift` operationId) request.
+func (c *Client) GetZoneAXFRDrift(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetZoneAXFRDriftRequest(c.Server, serverId, zoneId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DetachZoneAXFRGroup performs a DELETE /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/groups/{group_id} (the `DetachZoneAXFRGroup` operationId) request.
+func (c *Client) DetachZoneAXFRGroup(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, groupId GroupID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDetachZoneAXFRGroupRequest(c.Server, serverId, zoneId, groupId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AttachZoneAXFRGroup performs a PUT /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/groups/{group_id} (the `AttachZoneAXFRGroup` operationId) request.
+func (c *Client) AttachZoneAXFRGroup(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, groupId GroupID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAttachZoneAXFRGroupRequest(c.Server, serverId, zoneId, groupId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ResyncZoneAXFRSources performs a POST /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/resync (the `ResyncZoneAXFRSources` operationId) request.
+func (c *Client) ResyncZoneAXFRSources(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewResyncZoneAXFRSourcesRequest(c.Server, serverId, zoneId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RemoveUnmanagedAXFRSource performs a DELETE /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/unmanaged/{source_id} (the `RemoveUnmanagedAXFRSource` operationId) request.
+func (c *Client) RemoveUnmanagedAXFRSource(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, sourceId AXFRSourceID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRemoveUnmanagedAXFRSourceRequest(c.Server, serverId, zoneId, sourceId)
 	if err != nil {
 		return nil, err
 	}
@@ -5222,6 +5721,87 @@ func NewExportAuditEventsRequest(server string, params *ExportAuditEventsParams)
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetAXFRModeRequest constructs an http.Request for the GetAXFRMode method
+func NewGetAXFRModeRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/axfr-mode")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDisableAXFRModeRequest constructs an http.Request for the DisableAXFRMode method
+func NewDisableAXFRModeRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/axfr-mode/disable")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewEnableAXFRModeRequest constructs an http.Request for the EnableAXFRMode method
+func NewEnableAXFRModeRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/axfr-mode/enable")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -6806,6 +7386,554 @@ func NewRevokeCurrentIdentityTokenRequest(server string, tokenId TokenID) (*http
 	return req, nil
 }
 
+// NewListAXFRGroupsRequest constructs an http.Request for the ListAXFRGroups method
+func NewListAXFRGroupsRequest(server string, serverId TSIGServerID, params *ListAXFRGroupsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/axfr-groups", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.NamePrefix != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "name_prefix", *params.NamePrefix, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateAXFRGroupRequest calls the generic CreateAXFRGroup builder with application/json body
+func NewCreateAXFRGroupRequest(server string, serverId TSIGServerID, body CreateAXFRGroupJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateAXFRGroupRequestWithBody(server, serverId, "application/json", bodyReader)
+}
+
+// NewCreateAXFRGroupRequestWithBody constructs an http.Request for the CreateAXFRGroup method, with any body, and a specified content type
+func NewCreateAXFRGroupRequestWithBody(server string, serverId TSIGServerID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/axfr-groups", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetAXFRDriftRequest constructs an http.Request for the GetAXFRDrift method
+func NewGetAXFRDriftRequest(server string, serverId TSIGServerID, params *GetAXFRDriftParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/axfr-groups/drift", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewResyncAXFRGroupsRequest constructs an http.Request for the ResyncAXFRGroups method
+func NewResyncAXFRGroupsRequest(server string, serverId TSIGServerID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/axfr-groups/resync", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDeleteAXFRGroupRequest constructs an http.Request for the DeleteAXFRGroup method
+func NewDeleteAXFRGroupRequest(server string, serverId TSIGServerID, groupId GroupID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "group_id", groupId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/axfr-groups/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetAXFRGroupRequest constructs an http.Request for the GetAXFRGroup method
+func NewGetAXFRGroupRequest(server string, serverId TSIGServerID, groupId GroupID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "group_id", groupId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/axfr-groups/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateAXFRGroupRequest calls the generic UpdateAXFRGroup builder with application/json body
+func NewUpdateAXFRGroupRequest(server string, serverId TSIGServerID, groupId GroupID, body UpdateAXFRGroupJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateAXFRGroupRequestWithBody(server, serverId, groupId, "application/json", bodyReader)
+}
+
+// NewUpdateAXFRGroupRequestWithBody constructs an http.Request for the UpdateAXFRGroup method, with any body, and a specified content type
+func NewUpdateAXFRGroupRequestWithBody(server string, serverId TSIGServerID, groupId GroupID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "group_id", groupId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/axfr-groups/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewPreviewAXFRGroupRequest calls the generic PreviewAXFRGroup builder with application/json body
+func NewPreviewAXFRGroupRequest(server string, serverId TSIGServerID, groupId GroupID, params *PreviewAXFRGroupParams, body PreviewAXFRGroupJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPreviewAXFRGroupRequestWithBody(server, serverId, groupId, params, "application/json", bodyReader)
+}
+
+// NewPreviewAXFRGroupRequestWithBody constructs an http.Request for the PreviewAXFRGroup method, with any body, and a specified content type
+func NewPreviewAXFRGroupRequestWithBody(server string, serverId TSIGServerID, groupId GroupID, params *PreviewAXFRGroupParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "group_id", groupId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/axfr-groups/%s/preview", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetAXFRGroupUsageRequest constructs an http.Request for the GetAXFRGroupUsage method
+func NewGetAXFRGroupUsageRequest(server string, serverId TSIGServerID, groupId GroupID, params *GetAXFRGroupUsageParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "group_id", groupId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/axfr-groups/%s/usage", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListTSIGKeyDescriptionsRequest constructs an http.Request for the ListTSIGKeyDescriptions method
 func NewListTSIGKeyDescriptionsRequest(server string, serverId TSIGServerID, params *ListTSIGKeyDescriptionsParams) (*http.Request, error) {
 	var err error
@@ -7271,6 +8399,273 @@ func NewGetTSIGKeyUsageRequest(server string, serverId TSIGServerID, tsigKeyId T
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListZoneAXFRSourcesRequest constructs an http.Request for the ListZoneAXFRSources method
+func NewListZoneAXFRSourcesRequest(server string, serverId TSIGServerID, zoneId TransferZoneID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "zone_id", zoneId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/zones/%s/axfr-sources", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetZoneAXFRDriftRequest constructs an http.Request for the GetZoneAXFRDrift method
+func NewGetZoneAXFRDriftRequest(server string, serverId TSIGServerID, zoneId TransferZoneID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "zone_id", zoneId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/zones/%s/axfr-sources/drift", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDetachZoneAXFRGroupRequest constructs an http.Request for the DetachZoneAXFRGroup method
+func NewDetachZoneAXFRGroupRequest(server string, serverId TSIGServerID, zoneId TransferZoneID, groupId GroupID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "zone_id", zoneId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "group_id", groupId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/zones/%s/axfr-sources/groups/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewAttachZoneAXFRGroupRequest constructs an http.Request for the AttachZoneAXFRGroup method
+func NewAttachZoneAXFRGroupRequest(server string, serverId TSIGServerID, zoneId TransferZoneID, groupId GroupID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "zone_id", zoneId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "group_id", groupId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/zones/%s/axfr-sources/groups/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewResyncZoneAXFRSourcesRequest constructs an http.Request for the ResyncZoneAXFRSources method
+func NewResyncZoneAXFRSourcesRequest(server string, serverId TSIGServerID, zoneId TransferZoneID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "zone_id", zoneId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/zones/%s/axfr-sources/resync", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRemoveUnmanagedAXFRSourceRequest constructs an http.Request for the RemoveUnmanagedAXFRSource method
+func NewRemoveUnmanagedAXFRSourceRequest(server string, serverId TSIGServerID, zoneId TransferZoneID, sourceId AXFRSourceID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "server_id", serverId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "zone_id", zoneId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "source_id", sourceId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/dans/servers/%s/zones/%s/axfr-sources/unmanaged/%s", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -10324,6 +11719,21 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	ExportAuditEventsWithResponse(ctx context.Context, params *ExportAuditEventsParams, reqEditors ...RequestEditorFn) (*ExportAuditEventsResponse, error)
 
+	// GetAXFRModeWithResponse performs a GET /dans/axfr-mode (the `GetAXFRMode` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetAXFRModeWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetAXFRModeResponse, error)
+
+	// DisableAXFRModeWithResponse performs a POST /dans/axfr-mode/disable (the `DisableAXFRMode` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DisableAXFRModeWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*DisableAXFRModeResponse, error)
+
+	// EnableAXFRModeWithResponse performs a POST /dans/axfr-mode/enable (the `EnableAXFRMode` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	EnableAXFRModeWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*EnableAXFRModeResponse, error)
+
 	// ListDelegationsWithResponse performs a GET /dans/delegations (the `ListDelegations` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -10499,6 +11909,66 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	RevokeCurrentIdentityTokenWithResponse(ctx context.Context, tokenId TokenID, reqEditors ...RequestEditorFn) (*RevokeCurrentIdentityTokenResponse, error)
 
+	// ListAXFRGroupsWithResponse performs a GET /dans/servers/{server_id}/axfr-groups (the `ListAXFRGroups` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListAXFRGroupsWithResponse(ctx context.Context, serverId TSIGServerID, params *ListAXFRGroupsParams, reqEditors ...RequestEditorFn) (*ListAXFRGroupsResponse, error)
+
+	// CreateAXFRGroupWithBodyWithResponse performs a POST /dans/servers/{server_id}/axfr-groups (the `CreateAXFRGroup` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateAXFRGroupWithBodyWithResponse(ctx context.Context, serverId TSIGServerID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAXFRGroupResponse, error)
+
+	// CreateAXFRGroupWithResponse performs a POST /dans/servers/{server_id}/axfr-groups (the `CreateAXFRGroup` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	CreateAXFRGroupWithResponse(ctx context.Context, serverId TSIGServerID, body CreateAXFRGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAXFRGroupResponse, error)
+
+	// GetAXFRDriftWithResponse performs a GET /dans/servers/{server_id}/axfr-groups/drift (the `GetAXFRDrift` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetAXFRDriftWithResponse(ctx context.Context, serverId TSIGServerID, params *GetAXFRDriftParams, reqEditors ...RequestEditorFn) (*GetAXFRDriftResponse, error)
+
+	// ResyncAXFRGroupsWithResponse performs a POST /dans/servers/{server_id}/axfr-groups/resync (the `ResyncAXFRGroups` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ResyncAXFRGroupsWithResponse(ctx context.Context, serverId TSIGServerID, reqEditors ...RequestEditorFn) (*ResyncAXFRGroupsResponse, error)
+
+	// DeleteAXFRGroupWithResponse performs a DELETE /dans/servers/{server_id}/axfr-groups/{group_id} (the `DeleteAXFRGroup` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteAXFRGroupWithResponse(ctx context.Context, serverId TSIGServerID, groupId GroupID, reqEditors ...RequestEditorFn) (*DeleteAXFRGroupResponse, error)
+
+	// GetAXFRGroupWithResponse performs a GET /dans/servers/{server_id}/axfr-groups/{group_id} (the `GetAXFRGroup` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetAXFRGroupWithResponse(ctx context.Context, serverId TSIGServerID, groupId GroupID, reqEditors ...RequestEditorFn) (*GetAXFRGroupResponse, error)
+
+	// UpdateAXFRGroupWithBodyWithResponse performs a PUT /dans/servers/{server_id}/axfr-groups/{group_id} (the `UpdateAXFRGroup` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	UpdateAXFRGroupWithBodyWithResponse(ctx context.Context, serverId TSIGServerID, groupId GroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAXFRGroupResponse, error)
+
+	// UpdateAXFRGroupWithResponse performs a PUT /dans/servers/{server_id}/axfr-groups/{group_id} (the `UpdateAXFRGroup` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	UpdateAXFRGroupWithResponse(ctx context.Context, serverId TSIGServerID, groupId GroupID, body UpdateAXFRGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAXFRGroupResponse, error)
+
+	// PreviewAXFRGroupWithBodyWithResponse performs a POST /dans/servers/{server_id}/axfr-groups/{group_id}/preview (the `PreviewAXFRGroup` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	PreviewAXFRGroupWithBodyWithResponse(ctx context.Context, serverId TSIGServerID, groupId GroupID, params *PreviewAXFRGroupParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PreviewAXFRGroupResponse, error)
+
+	// PreviewAXFRGroupWithResponse performs a POST /dans/servers/{server_id}/axfr-groups/{group_id}/preview (the `PreviewAXFRGroup` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	PreviewAXFRGroupWithResponse(ctx context.Context, serverId TSIGServerID, groupId GroupID, params *PreviewAXFRGroupParams, body PreviewAXFRGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*PreviewAXFRGroupResponse, error)
+
+	// GetAXFRGroupUsageWithResponse performs a GET /dans/servers/{server_id}/axfr-groups/{group_id}/usage (the `GetAXFRGroupUsage` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetAXFRGroupUsageWithResponse(ctx context.Context, serverId TSIGServerID, groupId GroupID, params *GetAXFRGroupUsageParams, reqEditors ...RequestEditorFn) (*GetAXFRGroupUsageResponse, error)
+
 	// ListTSIGKeyDescriptionsWithResponse performs a GET /dans/servers/{server_id}/tsig-keys (the `ListTSIGKeyDescriptions` operationId) request.
 	//
 	// Lists managed keys merged with the keys present only in PowerDNS, marked managed or unmanaged, in key ID order. No secret is returned. Returns 409 while managed TSIG mode is off.
@@ -10587,6 +12057,36 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetTSIGKeyUsageWithResponse(ctx context.Context, serverId TSIGServerID, tsigKeyId TSIGKeyID, reqEditors ...RequestEditorFn) (*GetTSIGKeyUsageResponse, error)
+
+	// ListZoneAXFRSourcesWithResponse performs a GET /dans/servers/{server_id}/zones/{zone_id}/axfr-sources (the `ListZoneAXFRSources` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListZoneAXFRSourcesWithResponse(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, reqEditors ...RequestEditorFn) (*ListZoneAXFRSourcesResponse, error)
+
+	// GetZoneAXFRDriftWithResponse performs a GET /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/drift (the `GetZoneAXFRDrift` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetZoneAXFRDriftWithResponse(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, reqEditors ...RequestEditorFn) (*GetZoneAXFRDriftResponse, error)
+
+	// DetachZoneAXFRGroupWithResponse performs a DELETE /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/groups/{group_id} (the `DetachZoneAXFRGroup` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DetachZoneAXFRGroupWithResponse(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, groupId GroupID, reqEditors ...RequestEditorFn) (*DetachZoneAXFRGroupResponse, error)
+
+	// AttachZoneAXFRGroupWithResponse performs a PUT /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/groups/{group_id} (the `AttachZoneAXFRGroup` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	AttachZoneAXFRGroupWithResponse(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, groupId GroupID, reqEditors ...RequestEditorFn) (*AttachZoneAXFRGroupResponse, error)
+
+	// ResyncZoneAXFRSourcesWithResponse performs a POST /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/resync (the `ResyncZoneAXFRSources` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ResyncZoneAXFRSourcesWithResponse(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, reqEditors ...RequestEditorFn) (*ResyncZoneAXFRSourcesResponse, error)
+
+	// RemoveUnmanagedAXFRSourceWithResponse performs a DELETE /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/unmanaged/{source_id} (the `RemoveUnmanagedAXFRSource` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	RemoveUnmanagedAXFRSourceWithResponse(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, sourceId AXFRSourceID, reqEditors ...RequestEditorFn) (*RemoveUnmanagedAXFRSourceResponse, error)
 
 	// BrowseRRsetsWithResponse performs a GET /dans/servers/{server_id}/zones/{zone_id}/rrsets (the `BrowseRRsets` operationId) request.
 	//
@@ -11302,6 +12802,150 @@ func (r ExportAuditEventsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ExportAuditEventsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetAXFRModeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AXFRMode
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetAXFRModeResponse) GetJSON200() *AXFRMode {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetAXFRModeResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetAXFRModeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAXFRModeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAXFRModeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetAXFRModeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DisableAXFRModeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AXFRMode
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DisableAXFRModeResponse) GetJSON200() *AXFRMode {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DisableAXFRModeResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DisableAXFRModeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DisableAXFRModeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DisableAXFRModeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DisableAXFRModeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type EnableAXFRModeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AXFRMode
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r EnableAXFRModeResponse) GetJSON200() *AXFRMode {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r EnableAXFRModeResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r EnableAXFRModeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r EnableAXFRModeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r EnableAXFRModeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r EnableAXFRModeResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -12652,6 +14296,431 @@ func (r RevokeCurrentIdentityTokenResponse) ContentType() string {
 	return ""
 }
 
+type ListAXFRGroupsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AXFRGroupPage
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListAXFRGroupsResponse) GetJSON200() *AXFRGroupPage {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListAXFRGroupsResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListAXFRGroupsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListAXFRGroupsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListAXFRGroupsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListAXFRGroupsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateAXFRGroupResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *AXFRGroup
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateAXFRGroupResponse) GetJSON201() *AXFRGroup {
+	return r.JSON201
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r CreateAXFRGroupResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateAXFRGroupResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateAXFRGroupResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateAXFRGroupResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateAXFRGroupResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetAXFRDriftResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AXFRReport
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetAXFRDriftResponse) GetJSON200() *AXFRReport {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetAXFRDriftResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetAXFRDriftResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAXFRDriftResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAXFRDriftResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetAXFRDriftResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ResyncAXFRGroupsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AXFRProgress
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *AXFRFailure
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ResyncAXFRGroupsResponse) GetJSON200() *AXFRProgress {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ResyncAXFRGroupsResponse) GetJSONDefault() *AXFRFailure {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ResyncAXFRGroupsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ResyncAXFRGroupsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ResyncAXFRGroupsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ResyncAXFRGroupsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteAXFRGroupResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DeleteAXFRGroupResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteAXFRGroupResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteAXFRGroupResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteAXFRGroupResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteAXFRGroupResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetAXFRGroupResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AXFRGroup
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetAXFRGroupResponse) GetJSON200() *AXFRGroup {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetAXFRGroupResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetAXFRGroupResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAXFRGroupResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAXFRGroupResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetAXFRGroupResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type UpdateAXFRGroupResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AXFRProgress
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *AXFRFailure
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UpdateAXFRGroupResponse) GetJSON200() *AXFRProgress {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r UpdateAXFRGroupResponse) GetJSONDefault() *AXFRFailure {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateAXFRGroupResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateAXFRGroupResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateAXFRGroupResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateAXFRGroupResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PreviewAXFRGroupResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AXFRReport
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PreviewAXFRGroupResponse) GetJSON200() *AXFRReport {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r PreviewAXFRGroupResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r PreviewAXFRGroupResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PreviewAXFRGroupResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PreviewAXFRGroupResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PreviewAXFRGroupResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetAXFRGroupUsageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AXFRUsage
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetAXFRGroupUsageResponse) GetJSON200() *AXFRUsage {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetAXFRGroupUsageResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetAXFRGroupUsageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAXFRGroupUsageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAXFRGroupUsageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetAXFRGroupUsageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListTSIGKeyDescriptionsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -13182,6 +15251,294 @@ func (r GetTSIGKeyUsageResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetTSIGKeyUsageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListZoneAXFRSourcesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AXFRZone
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListZoneAXFRSourcesResponse) GetJSON200() *AXFRZone {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ListZoneAXFRSourcesResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListZoneAXFRSourcesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListZoneAXFRSourcesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListZoneAXFRSourcesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListZoneAXFRSourcesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetZoneAXFRDriftResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AXFRReport
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetZoneAXFRDriftResponse) GetJSON200() *AXFRReport {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetZoneAXFRDriftResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetZoneAXFRDriftResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetZoneAXFRDriftResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetZoneAXFRDriftResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetZoneAXFRDriftResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DetachZoneAXFRGroupResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AXFRZone
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DetachZoneAXFRGroupResponse) GetJSON200() *AXFRZone {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r DetachZoneAXFRGroupResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DetachZoneAXFRGroupResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DetachZoneAXFRGroupResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DetachZoneAXFRGroupResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DetachZoneAXFRGroupResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type AttachZoneAXFRGroupResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AXFRZone
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r AttachZoneAXFRGroupResponse) GetJSON200() *AXFRZone {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r AttachZoneAXFRGroupResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r AttachZoneAXFRGroupResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AttachZoneAXFRGroupResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AttachZoneAXFRGroupResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AttachZoneAXFRGroupResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ResyncZoneAXFRSourcesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AXFRProgress
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *AXFRFailure
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ResyncZoneAXFRSourcesResponse) GetJSON200() *AXFRProgress {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ResyncZoneAXFRSourcesResponse) GetJSONDefault() *AXFRFailure {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ResyncZoneAXFRSourcesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ResyncZoneAXFRSourcesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ResyncZoneAXFRSourcesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ResyncZoneAXFRSourcesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RemoveUnmanagedAXFRSourceResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AXFRZone
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *DansError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RemoveUnmanagedAXFRSourceResponse) GetJSON200() *AXFRZone {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r RemoveUnmanagedAXFRSourceResponse) GetJSONDefault() *DansError {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RemoveUnmanagedAXFRSourceResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RemoveUnmanagedAXFRSourceResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RemoveUnmanagedAXFRSourceResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RemoveUnmanagedAXFRSourceResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -16220,6 +18577,39 @@ func (c *ClientWithResponses) ExportAuditEventsWithResponse(ctx context.Context,
 	return ParseExportAuditEventsResponse(rsp)
 }
 
+// GetAXFRModeWithResponse performs a GET /dans/axfr-mode (the `GetAXFRMode` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetAXFRModeWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetAXFRModeResponse, error) {
+	rsp, err := c.GetAXFRMode(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAXFRModeResponse(rsp)
+}
+
+// DisableAXFRModeWithResponse performs a POST /dans/axfr-mode/disable (the `DisableAXFRMode` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DisableAXFRModeWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*DisableAXFRModeResponse, error) {
+	rsp, err := c.DisableAXFRMode(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDisableAXFRModeResponse(rsp)
+}
+
+// EnableAXFRModeWithResponse performs a POST /dans/axfr-mode/enable (the `EnableAXFRMode` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) EnableAXFRModeWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*EnableAXFRModeResponse, error) {
+	rsp, err := c.EnableAXFRMode(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseEnableAXFRModeResponse(rsp)
+}
+
 // ListDelegationsWithResponse performs a GET /dans/delegations (the `ListDelegations` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -16605,6 +18995,138 @@ func (c *ClientWithResponses) RevokeCurrentIdentityTokenWithResponse(ctx context
 	return ParseRevokeCurrentIdentityTokenResponse(rsp)
 }
 
+// ListAXFRGroupsWithResponse performs a GET /dans/servers/{server_id}/axfr-groups (the `ListAXFRGroups` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListAXFRGroupsWithResponse(ctx context.Context, serverId TSIGServerID, params *ListAXFRGroupsParams, reqEditors ...RequestEditorFn) (*ListAXFRGroupsResponse, error) {
+	rsp, err := c.ListAXFRGroups(ctx, serverId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListAXFRGroupsResponse(rsp)
+}
+
+// CreateAXFRGroupWithBodyWithResponse performs a POST /dans/servers/{server_id}/axfr-groups (the `CreateAXFRGroup` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateAXFRGroupWithBodyWithResponse(ctx context.Context, serverId TSIGServerID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateAXFRGroupResponse, error) {
+	rsp, err := c.CreateAXFRGroupWithBody(ctx, serverId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAXFRGroupResponse(rsp)
+}
+
+// CreateAXFRGroupWithResponse performs a POST /dans/servers/{server_id}/axfr-groups (the `CreateAXFRGroup` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateAXFRGroupWithResponse(ctx context.Context, serverId TSIGServerID, body CreateAXFRGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateAXFRGroupResponse, error) {
+	rsp, err := c.CreateAXFRGroup(ctx, serverId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateAXFRGroupResponse(rsp)
+}
+
+// GetAXFRDriftWithResponse performs a GET /dans/servers/{server_id}/axfr-groups/drift (the `GetAXFRDrift` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetAXFRDriftWithResponse(ctx context.Context, serverId TSIGServerID, params *GetAXFRDriftParams, reqEditors ...RequestEditorFn) (*GetAXFRDriftResponse, error) {
+	rsp, err := c.GetAXFRDrift(ctx, serverId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAXFRDriftResponse(rsp)
+}
+
+// ResyncAXFRGroupsWithResponse performs a POST /dans/servers/{server_id}/axfr-groups/resync (the `ResyncAXFRGroups` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ResyncAXFRGroupsWithResponse(ctx context.Context, serverId TSIGServerID, reqEditors ...RequestEditorFn) (*ResyncAXFRGroupsResponse, error) {
+	rsp, err := c.ResyncAXFRGroups(ctx, serverId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseResyncAXFRGroupsResponse(rsp)
+}
+
+// DeleteAXFRGroupWithResponse performs a DELETE /dans/servers/{server_id}/axfr-groups/{group_id} (the `DeleteAXFRGroup` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteAXFRGroupWithResponse(ctx context.Context, serverId TSIGServerID, groupId GroupID, reqEditors ...RequestEditorFn) (*DeleteAXFRGroupResponse, error) {
+	rsp, err := c.DeleteAXFRGroup(ctx, serverId, groupId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteAXFRGroupResponse(rsp)
+}
+
+// GetAXFRGroupWithResponse performs a GET /dans/servers/{server_id}/axfr-groups/{group_id} (the `GetAXFRGroup` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetAXFRGroupWithResponse(ctx context.Context, serverId TSIGServerID, groupId GroupID, reqEditors ...RequestEditorFn) (*GetAXFRGroupResponse, error) {
+	rsp, err := c.GetAXFRGroup(ctx, serverId, groupId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAXFRGroupResponse(rsp)
+}
+
+// UpdateAXFRGroupWithBodyWithResponse performs a PUT /dans/servers/{server_id}/axfr-groups/{group_id} (the `UpdateAXFRGroup` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UpdateAXFRGroupWithBodyWithResponse(ctx context.Context, serverId TSIGServerID, groupId GroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAXFRGroupResponse, error) {
+	rsp, err := c.UpdateAXFRGroupWithBody(ctx, serverId, groupId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateAXFRGroupResponse(rsp)
+}
+
+// UpdateAXFRGroupWithResponse performs a PUT /dans/servers/{server_id}/axfr-groups/{group_id} (the `UpdateAXFRGroup` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UpdateAXFRGroupWithResponse(ctx context.Context, serverId TSIGServerID, groupId GroupID, body UpdateAXFRGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAXFRGroupResponse, error) {
+	rsp, err := c.UpdateAXFRGroup(ctx, serverId, groupId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateAXFRGroupResponse(rsp)
+}
+
+// PreviewAXFRGroupWithBodyWithResponse performs a POST /dans/servers/{server_id}/axfr-groups/{group_id}/preview (the `PreviewAXFRGroup` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PreviewAXFRGroupWithBodyWithResponse(ctx context.Context, serverId TSIGServerID, groupId GroupID, params *PreviewAXFRGroupParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PreviewAXFRGroupResponse, error) {
+	rsp, err := c.PreviewAXFRGroupWithBody(ctx, serverId, groupId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePreviewAXFRGroupResponse(rsp)
+}
+
+// PreviewAXFRGroupWithResponse performs a POST /dans/servers/{server_id}/axfr-groups/{group_id}/preview (the `PreviewAXFRGroup` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PreviewAXFRGroupWithResponse(ctx context.Context, serverId TSIGServerID, groupId GroupID, params *PreviewAXFRGroupParams, body PreviewAXFRGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*PreviewAXFRGroupResponse, error) {
+	rsp, err := c.PreviewAXFRGroup(ctx, serverId, groupId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePreviewAXFRGroupResponse(rsp)
+}
+
+// GetAXFRGroupUsageWithResponse performs a GET /dans/servers/{server_id}/axfr-groups/{group_id}/usage (the `GetAXFRGroupUsage` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetAXFRGroupUsageWithResponse(ctx context.Context, serverId TSIGServerID, groupId GroupID, params *GetAXFRGroupUsageParams, reqEditors ...RequestEditorFn) (*GetAXFRGroupUsageResponse, error) {
+	rsp, err := c.GetAXFRGroupUsage(ctx, serverId, groupId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAXFRGroupUsageResponse(rsp)
+}
+
 // ListTSIGKeyDescriptionsWithResponse performs a GET /dans/servers/{server_id}/tsig-keys (the `ListTSIGKeyDescriptions` operationId) request.
 //
 // Lists managed keys merged with the keys present only in PowerDNS, marked managed or unmanaged, in key ID order. No secret is returned. Returns 409 while managed TSIG mode is off.
@@ -16770,6 +19292,72 @@ func (c *ClientWithResponses) GetTSIGKeyUsageWithResponse(ctx context.Context, s
 		return nil, err
 	}
 	return ParseGetTSIGKeyUsageResponse(rsp)
+}
+
+// ListZoneAXFRSourcesWithResponse performs a GET /dans/servers/{server_id}/zones/{zone_id}/axfr-sources (the `ListZoneAXFRSources` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListZoneAXFRSourcesWithResponse(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, reqEditors ...RequestEditorFn) (*ListZoneAXFRSourcesResponse, error) {
+	rsp, err := c.ListZoneAXFRSources(ctx, serverId, zoneId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListZoneAXFRSourcesResponse(rsp)
+}
+
+// GetZoneAXFRDriftWithResponse performs a GET /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/drift (the `GetZoneAXFRDrift` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetZoneAXFRDriftWithResponse(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, reqEditors ...RequestEditorFn) (*GetZoneAXFRDriftResponse, error) {
+	rsp, err := c.GetZoneAXFRDrift(ctx, serverId, zoneId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetZoneAXFRDriftResponse(rsp)
+}
+
+// DetachZoneAXFRGroupWithResponse performs a DELETE /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/groups/{group_id} (the `DetachZoneAXFRGroup` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DetachZoneAXFRGroupWithResponse(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, groupId GroupID, reqEditors ...RequestEditorFn) (*DetachZoneAXFRGroupResponse, error) {
+	rsp, err := c.DetachZoneAXFRGroup(ctx, serverId, zoneId, groupId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDetachZoneAXFRGroupResponse(rsp)
+}
+
+// AttachZoneAXFRGroupWithResponse performs a PUT /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/groups/{group_id} (the `AttachZoneAXFRGroup` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) AttachZoneAXFRGroupWithResponse(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, groupId GroupID, reqEditors ...RequestEditorFn) (*AttachZoneAXFRGroupResponse, error) {
+	rsp, err := c.AttachZoneAXFRGroup(ctx, serverId, zoneId, groupId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAttachZoneAXFRGroupResponse(rsp)
+}
+
+// ResyncZoneAXFRSourcesWithResponse performs a POST /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/resync (the `ResyncZoneAXFRSources` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ResyncZoneAXFRSourcesWithResponse(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, reqEditors ...RequestEditorFn) (*ResyncZoneAXFRSourcesResponse, error) {
+	rsp, err := c.ResyncZoneAXFRSources(ctx, serverId, zoneId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseResyncZoneAXFRSourcesResponse(rsp)
+}
+
+// RemoveUnmanagedAXFRSourceWithResponse performs a DELETE /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/unmanaged/{source_id} (the `RemoveUnmanagedAXFRSource` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) RemoveUnmanagedAXFRSourceWithResponse(ctx context.Context, serverId TSIGServerID, zoneId TransferZoneID, sourceId AXFRSourceID, reqEditors ...RequestEditorFn) (*RemoveUnmanagedAXFRSourceResponse, error) {
+	rsp, err := c.RemoveUnmanagedAXFRSource(ctx, serverId, zoneId, sourceId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRemoveUnmanagedAXFRSourceResponse(rsp)
 }
 
 // BrowseRRsetsWithResponse performs a GET /dans/servers/{server_id}/zones/{zone_id}/rrsets (the `BrowseRRsets` operationId) request.
@@ -17926,6 +20514,105 @@ func ParseExportAuditEventsResponse(rsp *http.Response) (*ExportAuditEventsRespo
 	return response, nil
 }
 
+// ParseGetAXFRModeResponse parses an HTTP response from a GetAXFRModeWithResponse call
+func ParseGetAXFRModeResponse(rsp *http.Response) (*GetAXFRModeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAXFRModeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AXFRMode
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDisableAXFRModeResponse parses an HTTP response from a DisableAXFRModeWithResponse call
+func ParseDisableAXFRModeResponse(rsp *http.Response) (*DisableAXFRModeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DisableAXFRModeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AXFRMode
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseEnableAXFRModeResponse parses an HTTP response from a EnableAXFRModeWithResponse call
+func ParseEnableAXFRModeResponse(rsp *http.Response) (*EnableAXFRModeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &EnableAXFRModeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AXFRMode
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListDelegationsResponse parses an HTTP response from a ListDelegationsWithResponse call
 func ParseListDelegationsResponse(rsp *http.Response) (*ListDelegationsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -18895,6 +21582,299 @@ func ParseRevokeCurrentIdentityTokenResponse(rsp *http.Response) (*RevokeCurrent
 	return response, nil
 }
 
+// ParseListAXFRGroupsResponse parses an HTTP response from a ListAXFRGroupsWithResponse call
+func ParseListAXFRGroupsResponse(rsp *http.Response) (*ListAXFRGroupsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListAXFRGroupsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AXFRGroupPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateAXFRGroupResponse parses an HTTP response from a CreateAXFRGroupWithResponse call
+func ParseCreateAXFRGroupResponse(rsp *http.Response) (*CreateAXFRGroupResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateAXFRGroupResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest AXFRGroup
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAXFRDriftResponse parses an HTTP response from a GetAXFRDriftWithResponse call
+func ParseGetAXFRDriftResponse(rsp *http.Response) (*GetAXFRDriftResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAXFRDriftResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AXFRReport
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseResyncAXFRGroupsResponse parses an HTTP response from a ResyncAXFRGroupsWithResponse call
+func ParseResyncAXFRGroupsResponse(rsp *http.Response) (*ResyncAXFRGroupsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ResyncAXFRGroupsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AXFRProgress
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest AXFRFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteAXFRGroupResponse parses an HTTP response from a DeleteAXFRGroupWithResponse call
+func ParseDeleteAXFRGroupResponse(rsp *http.Response) (*DeleteAXFRGroupResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteAXFRGroupResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAXFRGroupResponse parses an HTTP response from a GetAXFRGroupWithResponse call
+func ParseGetAXFRGroupResponse(rsp *http.Response) (*GetAXFRGroupResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAXFRGroupResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AXFRGroup
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateAXFRGroupResponse parses an HTTP response from a UpdateAXFRGroupWithResponse call
+func ParseUpdateAXFRGroupResponse(rsp *http.Response) (*UpdateAXFRGroupResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateAXFRGroupResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AXFRProgress
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest AXFRFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePreviewAXFRGroupResponse parses an HTTP response from a PreviewAXFRGroupWithResponse call
+func ParsePreviewAXFRGroupResponse(rsp *http.Response) (*PreviewAXFRGroupResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PreviewAXFRGroupResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AXFRReport
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAXFRGroupUsageResponse parses an HTTP response from a GetAXFRGroupUsageWithResponse call
+func ParseGetAXFRGroupUsageResponse(rsp *http.Response) (*GetAXFRGroupUsageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAXFRGroupUsageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AXFRUsage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListTSIGKeyDescriptionsResponse parses an HTTP response from a ListTSIGKeyDescriptionsWithResponse call
 func ParseListTSIGKeyDescriptionsResponse(rsp *http.Response) (*ListTSIGKeyDescriptionsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -19264,6 +22244,204 @@ func ParseGetTSIGKeyUsageResponse(rsp *http.Response) (*GetTSIGKeyUsageResponse,
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest TSIGKeyUsage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListZoneAXFRSourcesResponse parses an HTTP response from a ListZoneAXFRSourcesWithResponse call
+func ParseListZoneAXFRSourcesResponse(rsp *http.Response) (*ListZoneAXFRSourcesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListZoneAXFRSourcesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AXFRZone
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetZoneAXFRDriftResponse parses an HTTP response from a GetZoneAXFRDriftWithResponse call
+func ParseGetZoneAXFRDriftResponse(rsp *http.Response) (*GetZoneAXFRDriftResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetZoneAXFRDriftResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AXFRReport
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDetachZoneAXFRGroupResponse parses an HTTP response from a DetachZoneAXFRGroupWithResponse call
+func ParseDetachZoneAXFRGroupResponse(rsp *http.Response) (*DetachZoneAXFRGroupResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DetachZoneAXFRGroupResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AXFRZone
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseAttachZoneAXFRGroupResponse parses an HTTP response from a AttachZoneAXFRGroupWithResponse call
+func ParseAttachZoneAXFRGroupResponse(rsp *http.Response) (*AttachZoneAXFRGroupResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AttachZoneAXFRGroupResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AXFRZone
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest DansError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseResyncZoneAXFRSourcesResponse parses an HTTP response from a ResyncZoneAXFRSourcesWithResponse call
+func ParseResyncZoneAXFRSourcesResponse(rsp *http.Response) (*ResyncZoneAXFRSourcesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ResyncZoneAXFRSourcesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AXFRProgress
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest AXFRFailure
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRemoveUnmanagedAXFRSourceResponse parses an HTTP response from a RemoveUnmanagedAXFRSourceWithResponse call
+func ParseRemoveUnmanagedAXFRSourceResponse(rsp *http.Response) (*RemoveUnmanagedAXFRSourceResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RemoveUnmanagedAXFRSourceResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AXFRZone
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -21400,6 +24578,15 @@ type ServerInterface interface {
 	// (GET /dans/audit-events/export)
 	ExportAuditEvents(w http.ResponseWriter, r *http.Request, params ExportAuditEventsParams)
 
+	// (GET /dans/axfr-mode)
+	GetAXFRMode(w http.ResponseWriter, r *http.Request)
+
+	// (POST /dans/axfr-mode/disable)
+	DisableAXFRMode(w http.ResponseWriter, r *http.Request)
+
+	// (POST /dans/axfr-mode/enable)
+	EnableAXFRMode(w http.ResponseWriter, r *http.Request)
+
 	// (GET /dans/delegations)
 	ListDelegations(w http.ResponseWriter, r *http.Request, params ListDelegationsParams)
 
@@ -21484,6 +24671,33 @@ type ServerInterface interface {
 	// (DELETE /dans/me/tokens/{token_id})
 	RevokeCurrentIdentityToken(w http.ResponseWriter, r *http.Request, tokenId TokenID)
 
+	// (GET /dans/servers/{server_id}/axfr-groups)
+	ListAXFRGroups(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, params ListAXFRGroupsParams)
+
+	// (POST /dans/servers/{server_id}/axfr-groups)
+	CreateAXFRGroup(w http.ResponseWriter, r *http.Request, serverId TSIGServerID)
+
+	// (GET /dans/servers/{server_id}/axfr-groups/drift)
+	GetAXFRDrift(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, params GetAXFRDriftParams)
+
+	// (POST /dans/servers/{server_id}/axfr-groups/resync)
+	ResyncAXFRGroups(w http.ResponseWriter, r *http.Request, serverId TSIGServerID)
+
+	// (DELETE /dans/servers/{server_id}/axfr-groups/{group_id})
+	DeleteAXFRGroup(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, groupId GroupID)
+
+	// (GET /dans/servers/{server_id}/axfr-groups/{group_id})
+	GetAXFRGroup(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, groupId GroupID)
+
+	// (PUT /dans/servers/{server_id}/axfr-groups/{group_id})
+	UpdateAXFRGroup(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, groupId GroupID)
+
+	// (POST /dans/servers/{server_id}/axfr-groups/{group_id}/preview)
+	PreviewAXFRGroup(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, groupId GroupID, params PreviewAXFRGroupParams)
+
+	// (GET /dans/servers/{server_id}/axfr-groups/{group_id}/usage)
+	GetAXFRGroupUsage(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, groupId GroupID, params GetAXFRGroupUsageParams)
+
 	// (GET /dans/servers/{server_id}/tsig-keys)
 	ListTSIGKeyDescriptions(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, params ListTSIGKeyDescriptionsParams)
 
@@ -21513,6 +24727,24 @@ type ServerInterface interface {
 
 	// (GET /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/usage)
 	GetTSIGKeyUsage(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, tsigKeyId TSIGKeyID)
+
+	// (GET /dans/servers/{server_id}/zones/{zone_id}/axfr-sources)
+	ListZoneAXFRSources(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, zoneId TransferZoneID)
+
+	// (GET /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/drift)
+	GetZoneAXFRDrift(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, zoneId TransferZoneID)
+
+	// (DELETE /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/groups/{group_id})
+	DetachZoneAXFRGroup(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, zoneId TransferZoneID, groupId GroupID)
+
+	// (PUT /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/groups/{group_id})
+	AttachZoneAXFRGroup(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, zoneId TransferZoneID, groupId GroupID)
+
+	// (POST /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/resync)
+	ResyncZoneAXFRSources(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, zoneId TransferZoneID)
+
+	// (DELETE /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/unmanaged/{source_id})
+	RemoveUnmanagedAXFRSource(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, zoneId TransferZoneID, sourceId AXFRSourceID)
 
 	// (GET /dans/servers/{server_id}/zones/{zone_id}/rrsets)
 	BrowseRRsets(w http.ResponseWriter, r *http.Request, serverId string, zoneId string, params BrowseRRsetsParams)
@@ -21917,6 +25149,48 @@ func (siw *ServerInterfaceWrapper) ExportAuditEvents(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ExportAuditEvents(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAXFRMode operation middleware
+func (siw *ServerInterfaceWrapper) GetAXFRMode(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAXFRMode(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DisableAXFRMode operation middleware
+func (siw *ServerInterfaceWrapper) DisableAXFRMode(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DisableAXFRMode(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EnableAXFRMode operation middleware
+func (siw *ServerInterfaceWrapper) EnableAXFRMode(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EnableAXFRMode(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -23056,6 +26330,414 @@ func (siw *ServerInterfaceWrapper) RevokeCurrentIdentityToken(w http.ResponseWri
 	handler.ServeHTTP(w, r)
 }
 
+// ListAXFRGroups operation middleware
+func (siw *ServerInterfaceWrapper) ListAXFRGroups(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAXFRGroupsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "name_prefix" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "name_prefix", r.URL.Query(), &params.NamePrefix, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "name_prefix"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name_prefix", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAXFRGroups(w, r, serverId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateAXFRGroup operation middleware
+func (siw *ServerInterfaceWrapper) CreateAXFRGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateAXFRGroup(w, r, serverId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAXFRDrift operation middleware
+func (siw *ServerInterfaceWrapper) GetAXFRDrift(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetAXFRDriftParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAXFRDrift(w, r, serverId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResyncAXFRGroups operation middleware
+func (siw *ServerInterfaceWrapper) ResyncAXFRGroups(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResyncAXFRGroups(w, r, serverId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteAXFRGroup operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAXFRGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "group_id" -------------
+	var groupId GroupID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "group_id", r.PathValue("group_id"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteAXFRGroup(w, r, serverId, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAXFRGroup operation middleware
+func (siw *ServerInterfaceWrapper) GetAXFRGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "group_id" -------------
+	var groupId GroupID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "group_id", r.PathValue("group_id"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAXFRGroup(w, r, serverId, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAXFRGroup operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAXFRGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "group_id" -------------
+	var groupId GroupID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "group_id", r.PathValue("group_id"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAXFRGroup(w, r, serverId, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewAXFRGroup operation middleware
+func (siw *ServerInterfaceWrapper) PreviewAXFRGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "group_id" -------------
+	var groupId GroupID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "group_id", r.PathValue("group_id"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PreviewAXFRGroupParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewAXFRGroup(w, r, serverId, groupId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAXFRGroupUsage operation middleware
+func (siw *ServerInterfaceWrapper) GetAXFRGroupUsage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "group_id" -------------
+	var groupId GroupID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "group_id", r.PathValue("group_id"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetAXFRGroupUsageParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAXFRGroupUsage(w, r, serverId, groupId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListTSIGKeyDescriptions operation middleware
 func (siw *ServerInterfaceWrapper) ListTSIGKeyDescriptions(w http.ResponseWriter, r *http.Request) {
 
@@ -23403,6 +27085,243 @@ func (siw *ServerInterfaceWrapper) GetTSIGKeyUsage(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetTSIGKeyUsage(w, r, serverId, tsigKeyId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListZoneAXFRSources operation middleware
+func (siw *ServerInterfaceWrapper) ListZoneAXFRSources(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "zone_id" -------------
+	var zoneId TransferZoneID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "zone_id", r.PathValue("zone_id"), &zoneId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "zone_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListZoneAXFRSources(w, r, serverId, zoneId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetZoneAXFRDrift operation middleware
+func (siw *ServerInterfaceWrapper) GetZoneAXFRDrift(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "zone_id" -------------
+	var zoneId TransferZoneID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "zone_id", r.PathValue("zone_id"), &zoneId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "zone_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetZoneAXFRDrift(w, r, serverId, zoneId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DetachZoneAXFRGroup operation middleware
+func (siw *ServerInterfaceWrapper) DetachZoneAXFRGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "zone_id" -------------
+	var zoneId TransferZoneID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "zone_id", r.PathValue("zone_id"), &zoneId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "zone_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "group_id" -------------
+	var groupId GroupID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "group_id", r.PathValue("group_id"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DetachZoneAXFRGroup(w, r, serverId, zoneId, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AttachZoneAXFRGroup operation middleware
+func (siw *ServerInterfaceWrapper) AttachZoneAXFRGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "zone_id" -------------
+	var zoneId TransferZoneID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "zone_id", r.PathValue("zone_id"), &zoneId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "zone_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "group_id" -------------
+	var groupId GroupID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "group_id", r.PathValue("group_id"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AttachZoneAXFRGroup(w, r, serverId, zoneId, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResyncZoneAXFRSources operation middleware
+func (siw *ServerInterfaceWrapper) ResyncZoneAXFRSources(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "zone_id" -------------
+	var zoneId TransferZoneID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "zone_id", r.PathValue("zone_id"), &zoneId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "zone_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResyncZoneAXFRSources(w, r, serverId, zoneId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveUnmanagedAXFRSource operation middleware
+func (siw *ServerInterfaceWrapper) RemoveUnmanagedAXFRSource(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "server_id" -------------
+	var serverId TSIGServerID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "server_id", r.PathValue("server_id"), &serverId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "zone_id" -------------
+	var zoneId TransferZoneID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "zone_id", r.PathValue("zone_id"), &zoneId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "zone_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "source_id" -------------
+	var sourceId AXFRSourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "source_id", r.PathValue("source_id"), &sourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "source_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveUnmanagedAXFRSource(w, r, serverId, zoneId, sourceId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -25790,6 +29709,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/docs", wrapper.GetAPIDocument)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/audit-events", wrapper.ListAuditEvents)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/audit-events/export", wrapper.ExportAuditEvents)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/axfr-mode", wrapper.GetAXFRMode)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dans/axfr-mode/disable", wrapper.DisableAXFRMode)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dans/axfr-mode/enable", wrapper.EnableAXFRMode)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/delegations", wrapper.ListDelegations)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dans/delegations", wrapper.CreateDelegation)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/dans/delegations/{delegation_id}", wrapper.RevokeDelegation)
@@ -25818,6 +29740,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/me/tokens", wrapper.ListCurrentIdentityTokens)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dans/me/tokens", wrapper.CreateCurrentIdentityToken)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/dans/me/tokens/{token_id}", wrapper.RevokeCurrentIdentityToken)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/servers/{server_id}/axfr-groups", wrapper.ListAXFRGroups)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dans/servers/{server_id}/axfr-groups", wrapper.CreateAXFRGroup)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/servers/{server_id}/axfr-groups/drift", wrapper.GetAXFRDrift)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dans/servers/{server_id}/axfr-groups/resync", wrapper.ResyncAXFRGroups)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/dans/servers/{server_id}/axfr-groups/{group_id}", wrapper.DeleteAXFRGroup)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/servers/{server_id}/axfr-groups/{group_id}", wrapper.GetAXFRGroup)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/dans/servers/{server_id}/axfr-groups/{group_id}", wrapper.UpdateAXFRGroup)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dans/servers/{server_id}/axfr-groups/{group_id}/preview", wrapper.PreviewAXFRGroup)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/servers/{server_id}/axfr-groups/{group_id}/usage", wrapper.GetAXFRGroupUsage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/servers/{server_id}/tsig-keys", wrapper.ListTSIGKeyDescriptions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dans/servers/{server_id}/tsig-keys", wrapper.CreateDescribedTSIGKey)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/servers/{server_id}/tsig-keys/drift", wrapper.GetTSIGKeyDrift)
@@ -25828,6 +29759,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dans/servers/{server_id}/tsig-keys/{tsig_key_id}/reveal", wrapper.RevealTSIGKeySecret)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dans/servers/{server_id}/tsig-keys/{tsig_key_id}/rotate", wrapper.RotateTSIGKey)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/servers/{server_id}/tsig-keys/{tsig_key_id}/usage", wrapper.GetTSIGKeyUsage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/servers/{server_id}/zones/{zone_id}/axfr-sources", wrapper.ListZoneAXFRSources)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/servers/{server_id}/zones/{zone_id}/axfr-sources/drift", wrapper.GetZoneAXFRDrift)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/dans/servers/{server_id}/zones/{zone_id}/axfr-sources/groups/{group_id}", wrapper.DetachZoneAXFRGroup)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/dans/servers/{server_id}/zones/{zone_id}/axfr-sources/groups/{group_id}", wrapper.AttachZoneAXFRGroup)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dans/servers/{server_id}/zones/{zone_id}/axfr-sources/resync", wrapper.ResyncZoneAXFRSources)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/dans/servers/{server_id}/zones/{zone_id}/axfr-sources/unmanaged/{source_id}", wrapper.RemoveUnmanagedAXFRSource)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/servers/{server_id}/zones/{zone_id}/rrsets", wrapper.BrowseRRsets)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/dans/servers/{server_id}/zones/{zone_id}/rrsets/refresh", wrapper.RefreshRRsets)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/dans/servers/{server_id}/zones/{zone_id}/transfer-keys", wrapper.ListZoneTransferKeys)
@@ -26041,6 +29978,120 @@ type ExportAuditEventsdefaultJSONResponse struct {
 }
 
 func (response ExportAuditEventsdefaultJSONResponse) VisitExportAuditEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAXFRModeRequestObject struct {
+}
+
+type GetAXFRModeResponseObject interface {
+	VisitGetAXFRModeResponse(w http.ResponseWriter) error
+}
+
+type GetAXFRMode200JSONResponse AXFRMode
+
+func (response GetAXFRMode200JSONResponse) VisitGetAXFRModeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAXFRModedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetAXFRModedefaultJSONResponse) VisitGetAXFRModeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisableAXFRModeRequestObject struct {
+}
+
+type DisableAXFRModeResponseObject interface {
+	VisitDisableAXFRModeResponse(w http.ResponseWriter) error
+}
+
+type DisableAXFRMode200JSONResponse AXFRMode
+
+func (response DisableAXFRMode200JSONResponse) VisitDisableAXFRModeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisableAXFRModedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DisableAXFRModedefaultJSONResponse) VisitDisableAXFRModeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnableAXFRModeRequestObject struct {
+}
+
+type EnableAXFRModeResponseObject interface {
+	VisitEnableAXFRModeResponse(w http.ResponseWriter) error
+}
+
+type EnableAXFRMode200JSONResponse AXFRMode
+
+func (response EnableAXFRMode200JSONResponse) VisitEnableAXFRModeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnableAXFRModedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response EnableAXFRModedefaultJSONResponse) VisitEnableAXFRModeResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -27173,6 +31224,363 @@ func (response RevokeCurrentIdentityTokendefaultJSONResponse) VisitRevokeCurrent
 	return err
 }
 
+type ListAXFRGroupsRequestObject struct {
+	ServerId TSIGServerID `json:"server_id"`
+	Params   ListAXFRGroupsParams
+}
+
+type ListAXFRGroupsResponseObject interface {
+	VisitListAXFRGroupsResponse(w http.ResponseWriter) error
+}
+
+type ListAXFRGroups200JSONResponse AXFRGroupPage
+
+func (response ListAXFRGroups200JSONResponse) VisitListAXFRGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAXFRGroupsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListAXFRGroupsdefaultJSONResponse) VisitListAXFRGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAXFRGroupRequestObject struct {
+	ServerId TSIGServerID `json:"server_id"`
+	Body     *CreateAXFRGroupJSONRequestBody
+}
+
+type CreateAXFRGroupResponseObject interface {
+	VisitCreateAXFRGroupResponse(w http.ResponseWriter) error
+}
+
+type CreateAXFRGroup201JSONResponse AXFRGroup
+
+func (response CreateAXFRGroup201JSONResponse) VisitCreateAXFRGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAXFRGroupdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateAXFRGroupdefaultJSONResponse) VisitCreateAXFRGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAXFRDriftRequestObject struct {
+	ServerId TSIGServerID `json:"server_id"`
+	Params   GetAXFRDriftParams
+}
+
+type GetAXFRDriftResponseObject interface {
+	VisitGetAXFRDriftResponse(w http.ResponseWriter) error
+}
+
+type GetAXFRDrift200JSONResponse AXFRReport
+
+func (response GetAXFRDrift200JSONResponse) VisitGetAXFRDriftResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAXFRDriftdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetAXFRDriftdefaultJSONResponse) VisitGetAXFRDriftResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResyncAXFRGroupsRequestObject struct {
+	ServerId TSIGServerID `json:"server_id"`
+}
+
+type ResyncAXFRGroupsResponseObject interface {
+	VisitResyncAXFRGroupsResponse(w http.ResponseWriter) error
+}
+
+type ResyncAXFRGroups200JSONResponse AXFRProgress
+
+func (response ResyncAXFRGroups200JSONResponse) VisitResyncAXFRGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResyncAXFRGroupsdefaultJSONResponse struct {
+	Body       AXFRFailure
+	StatusCode int
+}
+
+func (response ResyncAXFRGroupsdefaultJSONResponse) VisitResyncAXFRGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAXFRGroupRequestObject struct {
+	ServerId TSIGServerID `json:"server_id"`
+	GroupId  GroupID      `json:"group_id"`
+}
+
+type DeleteAXFRGroupResponseObject interface {
+	VisitDeleteAXFRGroupResponse(w http.ResponseWriter) error
+}
+
+type DeleteAXFRGroup204Response struct {
+}
+
+func (response DeleteAXFRGroup204Response) VisitDeleteAXFRGroupResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteAXFRGroupdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteAXFRGroupdefaultJSONResponse) VisitDeleteAXFRGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAXFRGroupRequestObject struct {
+	ServerId TSIGServerID `json:"server_id"`
+	GroupId  GroupID      `json:"group_id"`
+}
+
+type GetAXFRGroupResponseObject interface {
+	VisitGetAXFRGroupResponse(w http.ResponseWriter) error
+}
+
+type GetAXFRGroup200JSONResponse AXFRGroup
+
+func (response GetAXFRGroup200JSONResponse) VisitGetAXFRGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAXFRGroupdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetAXFRGroupdefaultJSONResponse) VisitGetAXFRGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAXFRGroupRequestObject struct {
+	ServerId TSIGServerID `json:"server_id"`
+	GroupId  GroupID      `json:"group_id"`
+	Body     *UpdateAXFRGroupJSONRequestBody
+}
+
+type UpdateAXFRGroupResponseObject interface {
+	VisitUpdateAXFRGroupResponse(w http.ResponseWriter) error
+}
+
+type UpdateAXFRGroup200JSONResponse AXFRProgress
+
+func (response UpdateAXFRGroup200JSONResponse) VisitUpdateAXFRGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAXFRGroupdefaultJSONResponse struct {
+	Body       AXFRFailure
+	StatusCode int
+}
+
+func (response UpdateAXFRGroupdefaultJSONResponse) VisitUpdateAXFRGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewAXFRGroupRequestObject struct {
+	ServerId TSIGServerID `json:"server_id"`
+	GroupId  GroupID      `json:"group_id"`
+	Params   PreviewAXFRGroupParams
+	Body     *PreviewAXFRGroupJSONRequestBody
+}
+
+type PreviewAXFRGroupResponseObject interface {
+	VisitPreviewAXFRGroupResponse(w http.ResponseWriter) error
+}
+
+type PreviewAXFRGroup200JSONResponse AXFRReport
+
+func (response PreviewAXFRGroup200JSONResponse) VisitPreviewAXFRGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewAXFRGroupdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PreviewAXFRGroupdefaultJSONResponse) VisitPreviewAXFRGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAXFRGroupUsageRequestObject struct {
+	ServerId TSIGServerID `json:"server_id"`
+	GroupId  GroupID      `json:"group_id"`
+	Params   GetAXFRGroupUsageParams
+}
+
+type GetAXFRGroupUsageResponseObject interface {
+	VisitGetAXFRGroupUsageResponse(w http.ResponseWriter) error
+}
+
+type GetAXFRGroupUsage200JSONResponse AXFRUsage
+
+func (response GetAXFRGroupUsage200JSONResponse) VisitGetAXFRGroupUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAXFRGroupUsagedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetAXFRGroupUsagedefaultJSONResponse) VisitGetAXFRGroupUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListTSIGKeyDescriptionsRequestObject struct {
 	ServerId TSIGServerID `json:"server_id"`
 	Params   ListTSIGKeyDescriptionsParams
@@ -27674,6 +32082,249 @@ type GetTSIGKeyUsagedefaultJSONResponse struct {
 }
 
 func (response GetTSIGKeyUsagedefaultJSONResponse) VisitGetTSIGKeyUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListZoneAXFRSourcesRequestObject struct {
+	ServerId TSIGServerID   `json:"server_id"`
+	ZoneId   TransferZoneID `json:"zone_id"`
+}
+
+type ListZoneAXFRSourcesResponseObject interface {
+	VisitListZoneAXFRSourcesResponse(w http.ResponseWriter) error
+}
+
+type ListZoneAXFRSources200JSONResponse AXFRZone
+
+func (response ListZoneAXFRSources200JSONResponse) VisitListZoneAXFRSourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListZoneAXFRSourcesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListZoneAXFRSourcesdefaultJSONResponse) VisitListZoneAXFRSourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetZoneAXFRDriftRequestObject struct {
+	ServerId TSIGServerID   `json:"server_id"`
+	ZoneId   TransferZoneID `json:"zone_id"`
+}
+
+type GetZoneAXFRDriftResponseObject interface {
+	VisitGetZoneAXFRDriftResponse(w http.ResponseWriter) error
+}
+
+type GetZoneAXFRDrift200JSONResponse AXFRReport
+
+func (response GetZoneAXFRDrift200JSONResponse) VisitGetZoneAXFRDriftResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetZoneAXFRDriftdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetZoneAXFRDriftdefaultJSONResponse) VisitGetZoneAXFRDriftResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DetachZoneAXFRGroupRequestObject struct {
+	ServerId TSIGServerID   `json:"server_id"`
+	ZoneId   TransferZoneID `json:"zone_id"`
+	GroupId  GroupID        `json:"group_id"`
+}
+
+type DetachZoneAXFRGroupResponseObject interface {
+	VisitDetachZoneAXFRGroupResponse(w http.ResponseWriter) error
+}
+
+type DetachZoneAXFRGroup200JSONResponse AXFRZone
+
+func (response DetachZoneAXFRGroup200JSONResponse) VisitDetachZoneAXFRGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DetachZoneAXFRGroupdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DetachZoneAXFRGroupdefaultJSONResponse) VisitDetachZoneAXFRGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AttachZoneAXFRGroupRequestObject struct {
+	ServerId TSIGServerID   `json:"server_id"`
+	ZoneId   TransferZoneID `json:"zone_id"`
+	GroupId  GroupID        `json:"group_id"`
+}
+
+type AttachZoneAXFRGroupResponseObject interface {
+	VisitAttachZoneAXFRGroupResponse(w http.ResponseWriter) error
+}
+
+type AttachZoneAXFRGroup200JSONResponse AXFRZone
+
+func (response AttachZoneAXFRGroup200JSONResponse) VisitAttachZoneAXFRGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AttachZoneAXFRGroupdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response AttachZoneAXFRGroupdefaultJSONResponse) VisitAttachZoneAXFRGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResyncZoneAXFRSourcesRequestObject struct {
+	ServerId TSIGServerID   `json:"server_id"`
+	ZoneId   TransferZoneID `json:"zone_id"`
+}
+
+type ResyncZoneAXFRSourcesResponseObject interface {
+	VisitResyncZoneAXFRSourcesResponse(w http.ResponseWriter) error
+}
+
+type ResyncZoneAXFRSources200JSONResponse AXFRProgress
+
+func (response ResyncZoneAXFRSources200JSONResponse) VisitResyncZoneAXFRSourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResyncZoneAXFRSourcesdefaultJSONResponse struct {
+	Body       AXFRFailure
+	StatusCode int
+}
+
+func (response ResyncZoneAXFRSourcesdefaultJSONResponse) VisitResyncZoneAXFRSourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveUnmanagedAXFRSourceRequestObject struct {
+	ServerId TSIGServerID   `json:"server_id"`
+	ZoneId   TransferZoneID `json:"zone_id"`
+	SourceId AXFRSourceID   `json:"source_id"`
+}
+
+type RemoveUnmanagedAXFRSourceResponseObject interface {
+	VisitRemoveUnmanagedAXFRSourceResponse(w http.ResponseWriter) error
+}
+
+type RemoveUnmanagedAXFRSource200JSONResponse AXFRZone
+
+func (response RemoveUnmanagedAXFRSource200JSONResponse) VisitRemoveUnmanagedAXFRSourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveUnmanagedAXFRSourcedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RemoveUnmanagedAXFRSourcedefaultJSONResponse) VisitRemoveUnmanagedAXFRSourceResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -30250,6 +34901,15 @@ type StrictServerInterface interface {
 	// (GET /dans/audit-events/export)
 	ExportAuditEvents(ctx context.Context, request ExportAuditEventsRequestObject) (ExportAuditEventsResponseObject, error)
 
+	// (GET /dans/axfr-mode)
+	GetAXFRMode(ctx context.Context, request GetAXFRModeRequestObject) (GetAXFRModeResponseObject, error)
+
+	// (POST /dans/axfr-mode/disable)
+	DisableAXFRMode(ctx context.Context, request DisableAXFRModeRequestObject) (DisableAXFRModeResponseObject, error)
+
+	// (POST /dans/axfr-mode/enable)
+	EnableAXFRMode(ctx context.Context, request EnableAXFRModeRequestObject) (EnableAXFRModeResponseObject, error)
+
 	// (GET /dans/delegations)
 	ListDelegations(ctx context.Context, request ListDelegationsRequestObject) (ListDelegationsResponseObject, error)
 
@@ -30334,6 +34994,33 @@ type StrictServerInterface interface {
 	// (DELETE /dans/me/tokens/{token_id})
 	RevokeCurrentIdentityToken(ctx context.Context, request RevokeCurrentIdentityTokenRequestObject) (RevokeCurrentIdentityTokenResponseObject, error)
 
+	// (GET /dans/servers/{server_id}/axfr-groups)
+	ListAXFRGroups(ctx context.Context, request ListAXFRGroupsRequestObject) (ListAXFRGroupsResponseObject, error)
+
+	// (POST /dans/servers/{server_id}/axfr-groups)
+	CreateAXFRGroup(ctx context.Context, request CreateAXFRGroupRequestObject) (CreateAXFRGroupResponseObject, error)
+
+	// (GET /dans/servers/{server_id}/axfr-groups/drift)
+	GetAXFRDrift(ctx context.Context, request GetAXFRDriftRequestObject) (GetAXFRDriftResponseObject, error)
+
+	// (POST /dans/servers/{server_id}/axfr-groups/resync)
+	ResyncAXFRGroups(ctx context.Context, request ResyncAXFRGroupsRequestObject) (ResyncAXFRGroupsResponseObject, error)
+
+	// (DELETE /dans/servers/{server_id}/axfr-groups/{group_id})
+	DeleteAXFRGroup(ctx context.Context, request DeleteAXFRGroupRequestObject) (DeleteAXFRGroupResponseObject, error)
+
+	// (GET /dans/servers/{server_id}/axfr-groups/{group_id})
+	GetAXFRGroup(ctx context.Context, request GetAXFRGroupRequestObject) (GetAXFRGroupResponseObject, error)
+
+	// (PUT /dans/servers/{server_id}/axfr-groups/{group_id})
+	UpdateAXFRGroup(ctx context.Context, request UpdateAXFRGroupRequestObject) (UpdateAXFRGroupResponseObject, error)
+
+	// (POST /dans/servers/{server_id}/axfr-groups/{group_id}/preview)
+	PreviewAXFRGroup(ctx context.Context, request PreviewAXFRGroupRequestObject) (PreviewAXFRGroupResponseObject, error)
+
+	// (GET /dans/servers/{server_id}/axfr-groups/{group_id}/usage)
+	GetAXFRGroupUsage(ctx context.Context, request GetAXFRGroupUsageRequestObject) (GetAXFRGroupUsageResponseObject, error)
+
 	// (GET /dans/servers/{server_id}/tsig-keys)
 	ListTSIGKeyDescriptions(ctx context.Context, request ListTSIGKeyDescriptionsRequestObject) (ListTSIGKeyDescriptionsResponseObject, error)
 
@@ -30363,6 +35050,24 @@ type StrictServerInterface interface {
 
 	// (GET /dans/servers/{server_id}/tsig-keys/{tsig_key_id}/usage)
 	GetTSIGKeyUsage(ctx context.Context, request GetTSIGKeyUsageRequestObject) (GetTSIGKeyUsageResponseObject, error)
+
+	// (GET /dans/servers/{server_id}/zones/{zone_id}/axfr-sources)
+	ListZoneAXFRSources(ctx context.Context, request ListZoneAXFRSourcesRequestObject) (ListZoneAXFRSourcesResponseObject, error)
+
+	// (GET /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/drift)
+	GetZoneAXFRDrift(ctx context.Context, request GetZoneAXFRDriftRequestObject) (GetZoneAXFRDriftResponseObject, error)
+
+	// (DELETE /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/groups/{group_id})
+	DetachZoneAXFRGroup(ctx context.Context, request DetachZoneAXFRGroupRequestObject) (DetachZoneAXFRGroupResponseObject, error)
+
+	// (PUT /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/groups/{group_id})
+	AttachZoneAXFRGroup(ctx context.Context, request AttachZoneAXFRGroupRequestObject) (AttachZoneAXFRGroupResponseObject, error)
+
+	// (POST /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/resync)
+	ResyncZoneAXFRSources(ctx context.Context, request ResyncZoneAXFRSourcesRequestObject) (ResyncZoneAXFRSourcesResponseObject, error)
+
+	// (DELETE /dans/servers/{server_id}/zones/{zone_id}/axfr-sources/unmanaged/{source_id})
+	RemoveUnmanagedAXFRSource(ctx context.Context, request RemoveUnmanagedAXFRSourceRequestObject) (RemoveUnmanagedAXFRSourceResponseObject, error)
 
 	// (GET /dans/servers/{server_id}/zones/{zone_id}/rrsets)
 	BrowseRRsets(ctx context.Context, request BrowseRRsetsRequestObject) (BrowseRRsetsResponseObject, error)
@@ -30665,6 +35370,78 @@ func (sh *strictHandler) ExportAuditEvents(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ExportAuditEventsResponseObject); ok {
 		if err := validResponse.VisitExportAuditEventsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAXFRMode operation middleware
+func (sh *strictHandler) GetAXFRMode(w http.ResponseWriter, r *http.Request) {
+	var request GetAXFRModeRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAXFRMode(ctx, request.(GetAXFRModeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAXFRMode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAXFRModeResponseObject); ok {
+		if err := validResponse.VisitGetAXFRModeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DisableAXFRMode operation middleware
+func (sh *strictHandler) DisableAXFRMode(w http.ResponseWriter, r *http.Request) {
+	var request DisableAXFRModeRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DisableAXFRMode(ctx, request.(DisableAXFRModeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DisableAXFRMode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DisableAXFRModeResponseObject); ok {
+		if err := validResponse.VisitDisableAXFRModeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// EnableAXFRMode operation middleware
+func (sh *strictHandler) EnableAXFRMode(w http.ResponseWriter, r *http.Request) {
+	var request EnableAXFRModeRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.EnableAXFRMode(ctx, request.(EnableAXFRModeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EnableAXFRMode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(EnableAXFRModeResponseObject); ok {
+		if err := validResponse.VisitEnableAXFRModeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -31445,6 +36222,270 @@ func (sh *strictHandler) RevokeCurrentIdentityToken(w http.ResponseWriter, r *ht
 	}
 }
 
+// ListAXFRGroups operation middleware
+func (sh *strictHandler) ListAXFRGroups(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, params ListAXFRGroupsParams) {
+	var request ListAXFRGroupsRequestObject
+
+	request.ServerId = serverId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAXFRGroups(ctx, request.(ListAXFRGroupsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAXFRGroups")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAXFRGroupsResponseObject); ok {
+		if err := validResponse.VisitListAXFRGroupsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateAXFRGroup operation middleware
+func (sh *strictHandler) CreateAXFRGroup(w http.ResponseWriter, r *http.Request, serverId TSIGServerID) {
+	var request CreateAXFRGroupRequestObject
+
+	request.ServerId = serverId
+
+	var body CreateAXFRGroupJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateAXFRGroup(ctx, request.(CreateAXFRGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateAXFRGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateAXFRGroupResponseObject); ok {
+		if err := validResponse.VisitCreateAXFRGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAXFRDrift operation middleware
+func (sh *strictHandler) GetAXFRDrift(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, params GetAXFRDriftParams) {
+	var request GetAXFRDriftRequestObject
+
+	request.ServerId = serverId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAXFRDrift(ctx, request.(GetAXFRDriftRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAXFRDrift")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAXFRDriftResponseObject); ok {
+		if err := validResponse.VisitGetAXFRDriftResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ResyncAXFRGroups operation middleware
+func (sh *strictHandler) ResyncAXFRGroups(w http.ResponseWriter, r *http.Request, serverId TSIGServerID) {
+	var request ResyncAXFRGroupsRequestObject
+
+	request.ServerId = serverId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ResyncAXFRGroups(ctx, request.(ResyncAXFRGroupsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ResyncAXFRGroups")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ResyncAXFRGroupsResponseObject); ok {
+		if err := validResponse.VisitResyncAXFRGroupsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteAXFRGroup operation middleware
+func (sh *strictHandler) DeleteAXFRGroup(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, groupId GroupID) {
+	var request DeleteAXFRGroupRequestObject
+
+	request.ServerId = serverId
+	request.GroupId = groupId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteAXFRGroup(ctx, request.(DeleteAXFRGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteAXFRGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteAXFRGroupResponseObject); ok {
+		if err := validResponse.VisitDeleteAXFRGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAXFRGroup operation middleware
+func (sh *strictHandler) GetAXFRGroup(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, groupId GroupID) {
+	var request GetAXFRGroupRequestObject
+
+	request.ServerId = serverId
+	request.GroupId = groupId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAXFRGroup(ctx, request.(GetAXFRGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAXFRGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAXFRGroupResponseObject); ok {
+		if err := validResponse.VisitGetAXFRGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateAXFRGroup operation middleware
+func (sh *strictHandler) UpdateAXFRGroup(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, groupId GroupID) {
+	var request UpdateAXFRGroupRequestObject
+
+	request.ServerId = serverId
+	request.GroupId = groupId
+
+	var body UpdateAXFRGroupJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateAXFRGroup(ctx, request.(UpdateAXFRGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateAXFRGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateAXFRGroupResponseObject); ok {
+		if err := validResponse.VisitUpdateAXFRGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PreviewAXFRGroup operation middleware
+func (sh *strictHandler) PreviewAXFRGroup(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, groupId GroupID, params PreviewAXFRGroupParams) {
+	var request PreviewAXFRGroupRequestObject
+
+	request.ServerId = serverId
+	request.GroupId = groupId
+	request.Params = params
+
+	var body PreviewAXFRGroupJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PreviewAXFRGroup(ctx, request.(PreviewAXFRGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewAXFRGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewAXFRGroupResponseObject); ok {
+		if err := validResponse.VisitPreviewAXFRGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAXFRGroupUsage operation middleware
+func (sh *strictHandler) GetAXFRGroupUsage(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, groupId GroupID, params GetAXFRGroupUsageParams) {
+	var request GetAXFRGroupUsageRequestObject
+
+	request.ServerId = serverId
+	request.GroupId = groupId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAXFRGroupUsage(ctx, request.(GetAXFRGroupUsageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAXFRGroupUsage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAXFRGroupUsageResponseObject); ok {
+		if err := validResponse.VisitGetAXFRGroupUsageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListTSIGKeyDescriptions operation middleware
 func (sh *strictHandler) ListTSIGKeyDescriptions(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, params ListTSIGKeyDescriptionsParams) {
 	var request ListTSIGKeyDescriptionsRequestObject
@@ -31729,6 +36770,171 @@ func (sh *strictHandler) GetTSIGKeyUsage(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTSIGKeyUsageResponseObject); ok {
 		if err := validResponse.VisitGetTSIGKeyUsageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListZoneAXFRSources operation middleware
+func (sh *strictHandler) ListZoneAXFRSources(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, zoneId TransferZoneID) {
+	var request ListZoneAXFRSourcesRequestObject
+
+	request.ServerId = serverId
+	request.ZoneId = zoneId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListZoneAXFRSources(ctx, request.(ListZoneAXFRSourcesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListZoneAXFRSources")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListZoneAXFRSourcesResponseObject); ok {
+		if err := validResponse.VisitListZoneAXFRSourcesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetZoneAXFRDrift operation middleware
+func (sh *strictHandler) GetZoneAXFRDrift(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, zoneId TransferZoneID) {
+	var request GetZoneAXFRDriftRequestObject
+
+	request.ServerId = serverId
+	request.ZoneId = zoneId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetZoneAXFRDrift(ctx, request.(GetZoneAXFRDriftRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetZoneAXFRDrift")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetZoneAXFRDriftResponseObject); ok {
+		if err := validResponse.VisitGetZoneAXFRDriftResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DetachZoneAXFRGroup operation middleware
+func (sh *strictHandler) DetachZoneAXFRGroup(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, zoneId TransferZoneID, groupId GroupID) {
+	var request DetachZoneAXFRGroupRequestObject
+
+	request.ServerId = serverId
+	request.ZoneId = zoneId
+	request.GroupId = groupId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DetachZoneAXFRGroup(ctx, request.(DetachZoneAXFRGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DetachZoneAXFRGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DetachZoneAXFRGroupResponseObject); ok {
+		if err := validResponse.VisitDetachZoneAXFRGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AttachZoneAXFRGroup operation middleware
+func (sh *strictHandler) AttachZoneAXFRGroup(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, zoneId TransferZoneID, groupId GroupID) {
+	var request AttachZoneAXFRGroupRequestObject
+
+	request.ServerId = serverId
+	request.ZoneId = zoneId
+	request.GroupId = groupId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AttachZoneAXFRGroup(ctx, request.(AttachZoneAXFRGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AttachZoneAXFRGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AttachZoneAXFRGroupResponseObject); ok {
+		if err := validResponse.VisitAttachZoneAXFRGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ResyncZoneAXFRSources operation middleware
+func (sh *strictHandler) ResyncZoneAXFRSources(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, zoneId TransferZoneID) {
+	var request ResyncZoneAXFRSourcesRequestObject
+
+	request.ServerId = serverId
+	request.ZoneId = zoneId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ResyncZoneAXFRSources(ctx, request.(ResyncZoneAXFRSourcesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ResyncZoneAXFRSources")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ResyncZoneAXFRSourcesResponseObject); ok {
+		if err := validResponse.VisitResyncZoneAXFRSourcesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemoveUnmanagedAXFRSource operation middleware
+func (sh *strictHandler) RemoveUnmanagedAXFRSource(w http.ResponseWriter, r *http.Request, serverId TSIGServerID, zoneId TransferZoneID, sourceId AXFRSourceID) {
+	var request RemoveUnmanagedAXFRSourceRequestObject
+
+	request.ServerId = serverId
+	request.ZoneId = zoneId
+	request.SourceId = sourceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RemoveUnmanagedAXFRSource(ctx, request.(RemoveUnmanagedAXFRSourceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveUnmanagedAXFRSource")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemoveUnmanagedAXFRSourceResponseObject); ok {
+		if err := validResponse.VisitRemoveUnmanagedAXFRSourceResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -33544,253 +38750,269 @@ func (sh *strictHandler) RectifyZone(w http.ResponseWriter, r *http.Request, ser
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
+	"c72g7bfxpg+04Ic3j+y9/P8GAAD//w==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

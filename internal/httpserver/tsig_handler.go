@@ -116,7 +116,7 @@ func (h *TSIGHandler) GetTSIGMode(ctx context.Context, _ api.GetTSIGModeRequestO
 }
 
 func (h *TSIGHandler) readMode(ctx context.Context) (api.TSIGMode, error) {
-	if _, err := h.operator(ctx, string(powerDNSServerID)); err != nil {
+	if _, err := serverOperator(ctx, string(powerDNSServerID)); err != nil {
 		return api.TSIGMode{}, err
 	}
 	mode, err := h.store.GetTSIGMode(ctx)
@@ -147,7 +147,7 @@ func (h *TSIGHandler) DisableTSIGMode(ctx context.Context, _ api.DisableTSIGMode
 // switchMode holds the mode lock exclusively, so the switch waits for managed
 // changes in progress and blocks new ones until it commits.
 func (h *TSIGHandler) switchMode(ctx context.Context, on bool) (api.TSIGModeSwitch, error) {
-	actor, err := h.operator(ctx, string(powerDNSServerID))
+	actor, err := serverOperator(ctx, string(powerDNSServerID))
 	if err != nil {
 		return api.TSIGModeSwitch{}, err
 	}
@@ -598,7 +598,11 @@ func (h *TSIGHandler) listUpstreamKeys(ctx context.Context) ([]upstreamTSIGKey, 
 }
 
 func (h *TSIGHandler) fetch(ctx context.Context, limit int64, operation upstream.Operation) (int, []byte, error) {
-	response, err := h.upstream.Forward(operation)
+	return fetchTransfer(ctx, h.upstream, limit, operation)
+}
+
+func fetchTransfer(ctx context.Context, client *upstream.Client, limit int64, operation upstream.Operation) (int, []byte, error) {
+	response, err := client.Forward(operation)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -624,7 +628,7 @@ func readBounded(response *http.Response, limit int64) ([]byte, error) {
 	return body, nil
 }
 
-func (h *TSIGHandler) operator(ctx context.Context, serverID string) (database.Actor, error) {
+func serverOperator(ctx context.Context, serverID string) (database.Actor, error) {
 	actor, err := requestActor(ctx)
 	if err != nil {
 		return database.Actor{}, err
@@ -641,7 +645,7 @@ func (h *TSIGHandler) operator(ctx context.Context, serverID string) (database.A
 // managed admits an operator while the mode in the request's authorization
 // snapshot is on.
 func (h *TSIGHandler) managed(ctx context.Context, serverID string) (database.Actor, error) {
-	actor, err := h.operator(ctx, serverID)
+	actor, err := serverOperator(ctx, serverID)
 	if err != nil {
 		return database.Actor{}, err
 	}

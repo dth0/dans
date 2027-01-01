@@ -118,7 +118,7 @@ func TestContractValidationPreservesValidatedBodyAndPathParameters(t *testing.T)
 	}
 }
 
-func TestContractRoutesTSIGOperationsAsOperatorOnly(t *testing.T) {
+func TestContractRoutesTransferOperationsAsOperatorOnly(t *testing.T) {
 	t.Parallel()
 
 	middleware := newTestContract(t)
@@ -127,6 +127,24 @@ func TestContractRoutesTSIGOperationsAsOperatorOnly(t *testing.T) {
 	tests := []struct {
 		method, path, body, operation string
 	}{
+		{http.MethodGet, "/api/v1/dans/axfr-mode", "", "getAXFRMode"},
+		{http.MethodPost, "/api/v1/dans/axfr-mode/enable", "", "enableAXFRMode"},
+		{http.MethodPost, "/api/v1/dans/axfr-mode/disable", "", "disableAXFRMode"},
+		{http.MethodGet, "/api/v1/dans/servers/localhost/axfr-groups", "", "listAXFRGroups"},
+		{http.MethodPost, "/api/v1/dans/servers/localhost/axfr-groups", `{"name":"test","auto_ns":true}`, "createAXFRGroup"},
+		{http.MethodGet, "/api/v1/dans/servers/localhost/axfr-groups/10000000-0000-4000-8000-000000000001", "", "getAXFRGroup"},
+		{http.MethodPut, "/api/v1/dans/servers/localhost/axfr-groups/10000000-0000-4000-8000-000000000001", `{"definition":{"name":"test","auto_ns":true},"preview_id":"sample"}`, "updateAXFRGroup"},
+		{http.MethodDelete, "/api/v1/dans/servers/localhost/axfr-groups/10000000-0000-4000-8000-000000000001", "", "deleteAXFRGroup"},
+		{http.MethodGet, "/api/v1/dans/servers/localhost/axfr-groups/10000000-0000-4000-8000-000000000001/usage", "", "getAXFRGroupUsage"},
+		{http.MethodPost, "/api/v1/dans/servers/localhost/axfr-groups/10000000-0000-4000-8000-000000000001/preview", `{"name":"test","auto_ns":true}`, "previewAXFRGroup"},
+		{http.MethodGet, "/api/v1/dans/servers/localhost/axfr-groups/drift", "", "getAXFRDrift"},
+		{http.MethodPost, "/api/v1/dans/servers/localhost/axfr-groups/resync", "", "resyncAXFRGroups"},
+		{http.MethodGet, "/api/v1/dans/servers/localhost/zones/example.com./axfr-sources", "", "listZoneAXFRSources"},
+		{http.MethodPut, "/api/v1/dans/servers/localhost/zones/example.com./axfr-sources/groups/10000000-0000-4000-8000-000000000001", "", "attachZoneAXFRGroup"},
+		{http.MethodDelete, "/api/v1/dans/servers/localhost/zones/example.com./axfr-sources/groups/10000000-0000-4000-8000-000000000001", "", "detachZoneAXFRGroup"},
+		{http.MethodDelete, "/api/v1/dans/servers/localhost/zones/example.com./axfr-sources/unmanaged/sample", "", "removeUnmanagedAXFRSource"},
+		{http.MethodGet, "/api/v1/dans/servers/localhost/zones/example.com./axfr-sources/drift", "", "getZoneAXFRDrift"},
+		{http.MethodPost, "/api/v1/dans/servers/localhost/zones/example.com./axfr-sources/resync", "", "resyncZoneAXFRSources"},
 		{http.MethodGet, base + "/tsig-keys?limit=2&name_prefix=xfr", "", "listTSIGKeyDescriptions"},
 		{http.MethodPost, base + "/tsig-keys", `{"name":"xfr.example","description":"site A secondary"}`, "createDescribedTSIGKey"},
 		{http.MethodGet, base + "/tsig-keys/xfr.example.", "", "getDescribedTSIGKey"},

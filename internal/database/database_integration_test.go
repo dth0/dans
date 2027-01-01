@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -48,8 +49,8 @@ func TestMigrate_concurrentCallersSerialize(t *testing.T) {
 	if err := conn.QueryRow(t.Context(), "SELECT count(*) FROM schema_migrations").Scan(&count); err != nil {
 		t.Fatalf("count schema_migrations: %v", err)
 	}
-	if count != 5 {
-		t.Errorf("schema_migrations rows = %d, want 5", count)
+	if count != 6 {
+		t.Errorf("schema_migrations rows = %d, want 6", count)
 	}
 }
 
@@ -352,14 +353,14 @@ func randomSuffix(t testing.TB) string {
 	return hex.EncodeToString(data[:])
 }
 
-func requireSQLState(t *testing.T, err error, want string) {
+func requireSQLState(t *testing.T, err error, want ...string) {
 	t.Helper()
 
 	pgErr, ok := errors.AsType[*pgconn.PgError](err)
 	if !ok {
 		t.Fatalf("error = %v, want PostgreSQL SQLSTATE %s", err, want)
 	}
-	if pgErr.Code != want {
+	if !slices.Contains(want, pgErr.Code) {
 		t.Fatalf("SQLSTATE = %s (%v), want %s", pgErr.Code, err, want)
 	}
 }

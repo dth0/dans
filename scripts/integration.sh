@@ -540,7 +540,7 @@ compose up --detach --no-build dans-a dans-b >/dev/null
 wait_for 'upgraded DANS A readiness' http_is 200 "$a_root/readyz"
 wait_for 'upgraded DANS B readiness' http_is 200 "$b_root/readyz"
 upgraded_schema=$(compose run --rm --no-deps -T -e DANS_OUTPUT=json dans-a db status)
-printf '%s' "$upgraded_schema" | jq -e '.current_version == 5 and .compatible == true' >/dev/null || fail 'target migration ledger is incompatible'
+printf '%s' "$upgraded_schema" | jq -e '.current_version == 6 and .compatible == true' >/dev/null || fail 'target migration ledger is incompatible'
 for token in "$operator_token" "$direct_token" "$group_token"; do
 	cli dans-a "$token" me get >/dev/null
 	cli dans-b "$token" me get >/dev/null
@@ -676,6 +676,75 @@ expect_cli_error 'attaching an unmanaged TSIG key' 'only managed TSIG keys can b
 signed_axfr tsig-gate "$tsig_secret" | grep -Fq 'XFR size' || fail 'AXFR signed with the attached key was refused'
 expect_axfr_refused 'an unattached key' tsig-unattached "$tsig_other_secret"
 
+# Use the non-loopback control address for both ends. Host-to-container
+# NAT otherwise makes the source depend on the Docker implementation.
+axfr_ip=$(docker inspect "$(compose ps --quiet powerdns)" | jq -er --arg net "${project}_control" '.[0].NetworkSettings.Networks[$net].IPAddress | select(length > 0)')
+assert_unsigned_axfr() {
+	# saxfr reports a refusal on stderr but can still exit zero.
+	compose exec -T powerdns saxfr "$axfr_ip" 53 "$forward_zone_id" >"$work/unsigned" 2>&1 || :
+	soa_count=$(awk '$3 == "IN" && $4 == "SOA" {n++} END {print n+0}' "$work/unsigned")
+	case "$1" in
+		allowed) [ "$soa_count" -eq 2 ] || fail 'unsigned AXFR did not return a complete zone' ;;
+		refused) [ "$soa_count" -eq 0 ] && grep -Eq 'Remote server refused: (5|9)$' "$work/unsigned" || fail 'expected explicit unsigned AXFR refusal' ;;
+		*) fail 'invalid unsigned AXFR expectation' ;;
+	esac
+}
+
+cli dans-b "$operator_token" axfr mode show | jq -e '.mode == "off" and .enable_allowed' >/dev/null || fail 'AXFR management did not start off'
+expect_cli_error 'group list while disabled' 'managed AXFR source mode is disabled' dans-a "$operator_token" axfr-groups list
+cli dans-a "$operator_token" axfr mode enable --confirm | jq -e '.mode == "on" and .changed' >/dev/null || fail 'source mode enable failed'
+cli dans-b "$operator_token" axfr mode show | jq -e '.mode == "on"' >/dev/null || fail 'source mode not shared'
+assert_http 409 "$b_root/api/v1/servers/localhost/zones/$forward_zone_id/metadata/ALLOW-AXFR-FROM" \
+	-X PUT -H 'Content-Type: application/json' -H "X-API-Key: $operator_token" --data '{"kind":"ALLOW-AXFR-FROM","metadata":["198.51.100.8"]}'
+assert_unsigned_axfr refused
+first_source=$(cli dans-a "$operator_token" axfr-groups create --name First --source "$axfr_ip" | jq -er '.id')
+second_source=$(cli dans-b "$operator_token" axfr-groups create --name Second --source "$axfr_ip" --source 192.0.2.0/24 | jq -er '.id')
+cli dans-b "$operator_token" zones axfr-sources attach "$forward_zone_id" "$first_source" >/dev/null
+assert_unsigned_axfr allowed
+cli dans-a "$operator_token" zones axfr-sources attach "$forward_zone_id" "$second_source" |
+	jq -e --arg ip "$axfr_ip" 'any(.sources[]; .value == $ip and (.groups | length) == 2) and any(.sources[]; .value == "192.0.2.0/24" and .unmanaged and .groups == ["Second"])' >/dev/null || fail 'shared contributions missing'
+assert_unsigned_axfr allowed
+cli dans-a "$operator_token" zones axfr-sources detach "$forward_zone_id" "$first_source" --confirm >/dev/null
+assert_unsigned_axfr allowed
+cli dans-b "$operator_token" zones axfr-sources detach "$forward_zone_id" "$second_source" --confirm |
+	jq -e '(.sources | length) == 1 and .sources[0].unmanaged and .sources[0].value == "192.0.2.0/24"' >/dev/null || fail 'pre-existing source was lost'
+assert_unsigned_axfr refused
+signed_axfr tsig-gate "$tsig_secret" | grep -Fq 'XFR size' || fail 'source revocation revoked independent signed AXFR'
+
+dynamic_source=$(cli dans-a "$operator_token" axfr-groups create --name Dynamic --auto-ns | jq -er '.id')
+cli dans-b "$operator_token" zones axfr-sources attach "$forward_zone_id" "$dynamic_source" >/dev/null
+assert_http 200 "$a_root/api/v1/servers/localhost/zones/$forward_zone_id/metadata/ALLOW-AXFR-FROM" -H "X-API-Key: $operator_token"
+jq -e '(.metadata | sort) == ["192.0.2.0/24","AUTO-NS"]' "$work/http-body" >/dev/null || fail 'literal AUTO-NS missing'
+cli dans-a "$operator_token" zones axfr-sources detach "$forward_zone_id" "$dynamic_source" --confirm >/dev/null
+cli dans-b "$operator_token" axfr mode disable --confirm | jq -e '.mode == "off" and .changed' >/dev/null || fail 'source disable failed'
+assert_http 200 "$a_root/api/v1/servers/localhost/zones/$forward_zone_id/metadata/ALLOW-AXFR-FROM" \
+	-X PUT -H 'Content-Type: application/json' -H "X-API-Key: $operator_token" --data "$metadata"
+cli dans-a "$operator_token" axfr mode enable --confirm >/dev/null
+
+shared_source=$(cli dans-a "$operator_token" axfr-groups create --name Shared --source 198.51.100.10 | jq -er '.id')
+for source_zone in "$forward_zone_id" "$reverse_zone_id"; do
+	cli dans-b "$operator_token" zones axfr-sources attach "$source_zone" "$shared_source" >/dev/null
+done
+source_review=$(cli dans-a "$operator_token" axfr-groups preview "$shared_source" --name Shared --source 198.51.100.11 |
+	jq -er 'select((.zones | length) == 2 and all(.zones[]; .add == ["198.51.100.11"] and .remove == ["198.51.100.10"])) | .preview_id') || fail 'incomplete AXFR preview'
+cli dans-b "$operator_token" axfr-groups update "$shared_source" --name Shared --source 198.51.100.11 --preview-id "$source_review" --confirm |
+	jq -e '(.applied | length) == 2 and .unattempted == []' >/dev/null || fail 'two-zone source rollout failed'
+for source_zone in "$forward_zone_id" "$reverse_zone_id"; do
+	assert_http 200 "$a_root/api/v1/servers/localhost/zones/$source_zone/metadata/ALLOW-AXFR-FROM" -H "X-API-Key: $operator_token"
+	jq -e '(.metadata | index("198.51.100.11")) != null and (.metadata | index("198.51.100.10")) == null' "$work/http-body" >/dev/null || fail 'source rollout did not reach PowerDNS'
+done
+compose exec -T powerdns pdnsutil metadata set "$forward_zone_id" ALLOW-AXFR-FROM 192.0.2.0/24 >/dev/null
+source_drift() {
+	cli dans-a "$operator_token" zones axfr-sources drift "$forward_zone_id" | jq -e '.zones[0].add == ["198.51.100.11"] and .zones[0].unmanaged == ["192.0.2.0/24"]'
+}
+wait_for 'direct source drift' source_drift
+expect_cli_error 'attach on a drifted zone' 'inspect drift and resync' dans-b "$operator_token" zones axfr-sources attach "$forward_zone_id" "$first_source"
+source_drift >/dev/null || fail 'attachment changed sources before explicit resync'
+cli dans-b "$operator_token" zones axfr-sources resync "$forward_zone_id" --confirm |
+	jq -e --arg zone "$forward_zone_id" '.applied == [$zone]' >/dev/null || fail 'source resync failed'
+assert_http 200 "$a_root/api/v1/servers/localhost/zones/$forward_zone_id/metadata/ALLOW-AXFR-FROM" -H "X-API-Key: $operator_token"
+jq -e '(.metadata | sort) == ["192.0.2.0/24","198.51.100.11"]' "$work/http-body" >/dev/null || fail 'source resync lost unmanaged metadata'
+
 # Rotation replaces the secret in PowerDNS; the old one stops working.
 tsig_old_secret=$tsig_secret
 tsig_secret=$(cli dans-b "$operator_token" tsig-keys rotate tsig-gate --confirm | jq -er 'select(.id == "tsig-gate.") | .secret') || fail 'TSIG key rotation did not return the new secret'
@@ -718,6 +787,13 @@ expect_cli_error 'TSIG key list after the mode was turned off' 'managed TSIG mod
 assert_http 204 "$b_root/api/v1/servers/localhost/tsigkeys/tsig-direct." -X DELETE -H "X-API-Key: $operator_token"
 
 cli dans-a "$operator_token" audit export >"$work/tsig-audit.ndjson"
+for source_action in dans.axfr_mode.enable dans.axfr_mode.disable dans.powerdns_axfr_write.rejected dans.axfr_group.create dans.axfr_group.attach dans.axfr_group.detach dans.axfr_group.update dans.axfr_source.rollout dans.axfr_source.resync; do
+	jq -se --arg action "$source_action" 'any(.[]; .action == $action)' "$work/tsig-audit.ndjson" >/dev/null || fail "audit export lacks $source_action"
+done
+jq -se 'any(.[]; .action == "dans.axfr_source.rollout" and .result == "succeeded") and any(.[]; .action == "dans.axfr_source.resync" and .result == "succeeded")' "$work/tsig-audit.ndjson" >/dev/null || fail 'source write outcomes absent'
+if grep -Fq '198.51.100.11' "$work/tsig-audit.ndjson"; then
+	fail 'source audit exposed raw metadata'
+fi
 for tsig_action in dans.tsig_mode.enable dans.tsig_mode.disable dans.powerdns_tsig_write.rejected dans.tsig_key.create dans.tsig_key.reveal dans.tsig_key.rotate dans.zone_transfer_key.attach dans.zone_transfer_key.resync dans.zone_transfer_key.detach dans.tsig_key.delete powerdns.tsig_key.create powerdns.tsig_key.delete; do
 	jq -se --arg action "$tsig_action" 'any(.[]; .action == $action)' "$work/tsig-audit.ndjson" >/dev/null || fail "audit export lacks $tsig_action"
 done
@@ -827,6 +903,7 @@ assert_dns_contains host.shared.example.test. A 192.0.2.47
 
 lifecycle_zone=$(cli_data '{"name":"lifecycle.test.","kind":"Native","nameservers":["ns1.example.test."]}' dans-a "$operator_token" zones create)
 lifecycle_zone_id=$(printf '%s' "$lifecycle_zone" | jq -er '.id')
+cli dans-b "$operator_token" zones axfr-sources attach "$lifecycle_zone_id" "$shared_source" >/dev/null
 lifecycle_binding=$(binding_for lifecycle.test.)
 lifecycle_grant_body=$(printf '{"zone_binding_id":"%s","identity_id":"%s","selectors":[{"kind":"exact","value":"host.lifecycle.test."}],"record_types":["A"]}' "$lifecycle_binding" "$direct_id")
 lifecycle_grant=$(create_delegation "$lifecycle_grant_body")
@@ -840,6 +917,7 @@ retired_grant=$(cli dans-a "$operator_token" delegations get "$lifecycle_grant_i
 printf '%s' "$retired_grant" | jq -e '.revoked_at != null' >/dev/null || fail 'zone deletion did not revoke its grants'
 recreated=$(cli_data '{"name":"lifecycle.test.","kind":"Native","nameservers":["ns1.example.test."]}' dans-b "$operator_token" zones create)
 recreated_zone_id=$(printf '%s' "$recreated" | jq -er '.id')
+cli dans-a "$operator_token" zones axfr-sources list "$recreated_zone_id" | jq -e '.groups == [] and .sources == []' >/dev/null || fail 'recreated zone inherited AXFR access'
 recreated_binding=$(binding_for lifecycle.test.)
 [ "$recreated_binding" != "$lifecycle_binding" ] || fail 'same-name recreation reused a retired binding'
 expect_cli_data_error 'same-name recreation inherited an old grant' '403 Forbidden' "$lifecycle_change" dans-a "$direct_token" rrsets apply "$recreated_zone_id"
@@ -1041,6 +1119,10 @@ compose --profile restore start powerdns-restored >/dev/null
 wait_for 'restored PowerDNS restart' pdns_cli_restored zones list
 assert_recovery_preflight || exit 1
 finalize_restored_pair
+cli dans-restored "$replacement_token" zones axfr-sources list "$forward_zone_id" |
+	jq -e --arg id "$shared_source" '.groups[0].id == $id and any(.sources[]; .value == "198.51.100.11" and .unmanaged == false and .status == "present")' >/dev/null || fail 'source ownership did not survive paired restore'
+cli dans-restored "$replacement_token" zones axfr-sources detach "$forward_zone_id" "$shared_source" --confirm |
+	jq -e '(.sources | length) == 1 and .sources[0].value == "192.0.2.0/24" and .sources[0].unmanaged' >/dev/null || fail 'restored detach did not preserve existing access'
 
 capture_runtime_logs
 for secret in "$operator_token" "$direct_token" "$group_token" "$replacement_token" "$rollback_token" "$rate_reader_token" "$rate_writer_token" "$tsig_secret" "$tsig_old_secret" "$tsig_other_secret" "$tsig_underscore_secret" "$tsig_direct_secret" dans_v1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA; do

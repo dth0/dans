@@ -32,13 +32,13 @@ import {
   type TSIGDeleteFailure,
   type TSIGDriftItem,
   type TSIGKeyZone,
-  type TSIGMode,
   type TSIGResyncResult,
   type TSIGSecret,
   type ZoneTransferKeyList,
   type ZoneTransferKey,
 } from "./api.ts";
 import { Choice, Failure, Field } from "./controls.tsx";
+import { ManagedFeaturePage, useFeatureMode } from "./ManagedFeaturePage.tsx";
 import {
   ConfirmAction,
   RemoteSearchSelector,
@@ -63,8 +63,6 @@ const transferWarning =
   "Changes made directly in PowerDNS bypass DANS and appear as drift. DANS reports only the observed result and never retries or resyncs automatically.";
 const incomplete =
   "The API confirmed success but its result was incomplete. Read the current state before another write. This request was not retried.";
-const gateRefusal =
-  "The deployment configuration does not allow enabling feature modes such as managed TSIG mode. A platform operator must set feature_mode_allowed on every DANS instance.";
 
 // Unmounting a dialog discards all its state, including secret fields. Late
 // responses cannot reopen a closed dialog or carry secrets to another page.
@@ -860,111 +858,7 @@ function DriftPanel({
 }
 
 export function useTSIGMode() {
-  const [mode, setMode] = useState<TSIGMode | null>(null),
-    [error, setError] = useState(""),
-    [revision, setRevision] = useState(0);
-  useEffect(() => {
-    let active = true;
-    setError("");
-    getTSIGMode()
-      .then((value) => {
-        if (active) setMode(value);
-      })
-      .catch((error) => {
-        if (active) setError(managementError(error));
-      });
-    return () => {
-      active = false;
-    };
-  }, [revision]);
-  return { mode, setMode, error, reload: () => setRevision((r) => r + 1) };
-}
-
-function isTSIGMode(body: unknown): body is TSIGMode {
-  const mode = body as TSIGMode;
-  return (
-    !!body &&
-    (mode.mode === "on" || mode.mode === "off") &&
-    typeof mode.epoch === "number" &&
-    typeof mode.enable_allowed === "boolean"
-  );
-}
-
-function ModePanel({
-  mode,
-  update,
-  reload,
-}: {
-  mode: TSIGMode;
-  update: (mode: TSIGMode) => void;
-  reload: () => void;
-}) {
-  const [confirm, setConfirm] = useState(false);
-  const on = mode.mode === "on";
-  return (
-    <Container
-      header={
-        <Header
-          variant="h2"
-          actions={
-            <Button onClick={() => setConfirm(true)}>
-              {on ? "Disable managed TSIG mode" : "Enable managed TSIG mode"}
-            </Button>
-          }
-        >
-          Managed TSIG mode
-        </Header>
-      }
-    >
-      <SpaceBetween size="s">
-        <p aria-label="Managed TSIG mode state">
-          Managed TSIG mode is {on ? "on" : "off"} · epoch {mode.epoch}
-          {mode.changed_at
-            ? ` · changed ${mode.changed_at} by ${mode.changed_by || "—"}`
-            : ""}
-        </p>
-        {!on && !mode.enable_allowed && (
-          <Alert type="info">
-            This instance's configuration does not allow enabling feature modes
-            such as managed TSIG mode (feature_mode_allowed).
-          </Alert>
-        )}
-      </SpaceBetween>
-      {confirm && (
-        <ConfirmAction
-          singleAttempt
-          size="large"
-          title={on ? "Disable managed TSIG mode" : "Enable managed TSIG mode"}
-          close={() => setConfirm(false)}
-          action={async () => {
-            try {
-              const value = await switchTSIGMode(!on);
-              if (!isTSIGMode(value)) {
-                reload();
-                throw new APIError(incomplete, 200, true);
-              }
-              update(value);
-              setConfirm(false);
-            } catch (error) {
-              if (error instanceof APIError && error.uncertain) reload();
-              if (
-                !on &&
-                error instanceof APIError &&
-                error.status === 403 &&
-                error.message.includes("feature_mode_allowed")
-              )
-                throw new Error(gateRefusal);
-              throw error;
-            }
-          }}
-        >
-          {on
-            ? "Turn managed TSIG mode off for the whole deployment? DANS stops managing TSIG keys and transfer keys, and PowerDNS-compatible TSIG writes are accepted again. Keys and attachments already in PowerDNS keep working. Stored managed keys are not used again: turning the mode back on starts empty."
-            : "Turn managed TSIG mode on for the whole deployment? Managed keys start empty: keys already in PowerDNS appear as unmanaged, and keys from an earlier managed period are discarded. PowerDNS-compatible TSIG key and TSIG-ALLOW-AXFR writes will be rejected; use DANS instead. DANS stores TSIG secrets in its database, so database backups hold live secrets."}
-        </ConfirmAction>
-      )}
-    </Container>
-  );
+  return useFeatureMode(getTSIGMode, switchTSIGMode);
 }
 
 function KeyList() {
@@ -1120,28 +1014,27 @@ function KeyList() {
 }
 
 export function TSIGKeys() {
-  const mode = useTSIGMode();
+  const { mode, error, reload, switchMode } = useTSIGMode();
   return (
-    <SpaceBetween size="l">
-      <Header
-        variant="h1"
-        description="Deployment-wide TSIG mode, managed TSIG keys, and drift from PowerDNS."
-      >
-        TSIG keys
-      </Header>
-      <Failure error={mode.error} onRetry={mode.reload} />
-      {mode.mode && <ModePanel mode={mode.mode} update={mode.setMode} reload={mode.reload} />}
-      {mode.mode?.mode === "off" && (
-        <Alert type="info" header="Managed TSIG mode is disabled">
-          DANS does not manage TSIG keys or zone transfer keys. Manage them
-          through the PowerDNS-compatible API, or enable managed TSIG mode.
-        </Alert>
-      )}
-      {mode.mode?.mode === "on" && <KeyList key={mode.mode.epoch} />}
-      {mode.mode?.mode === "on" && (
-        <DriftPanel key={"drift-" + mode.mode.epoch} />
-      )}
-    </SpaceBetween>
+    <ManagedFeaturePage
+      title="TSIG keys"
+      description="Deployment-wide TSIG mode, managed TSIG keys, and drift from PowerDNS."
+      feature="TSIG"
+      mode={mode}
+      error={error}
+      onRetry={reload}
+      onSwitch={switchMode}
+      confirmSize="large"
+      disabledMessage="DANS does not manage TSIG keys or zone transfer keys. Manage them through the PowerDNS-compatible API, or enable managed TSIG mode."
+      confirmation={
+        mode?.mode === "on"
+          ? "Turn managed TSIG mode off for the whole deployment? DANS stops managing TSIG keys and transfer keys, and PowerDNS-compatible TSIG writes are accepted again. Keys and attachments already in PowerDNS keep working. Stored managed keys are not used again: turning the mode back on starts empty."
+          : "Turn managed TSIG mode on for the whole deployment? Managed keys start empty: keys already in PowerDNS appear as unmanaged, and keys from an earlier managed period are discarded. PowerDNS-compatible TSIG key and TSIG-ALLOW-AXFR writes will be rejected; use DANS instead. DANS stores TSIG secrets in its database, so database backups hold live secrets."
+      }
+    >
+      <KeyList />
+      <DriftPanel />
+    </ManagedFeaturePage>
   );
 }
 

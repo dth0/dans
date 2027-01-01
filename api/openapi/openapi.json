@@ -9,6 +9,24 @@
       }
     },
     "parameters": {
+      "AXFRCursor": {
+        "in": "query",
+        "name": "cursor",
+        "schema": {
+          "maxLength": 2048,
+          "type": "string"
+        }
+      },
+      "AXFRSourceID": {
+        "in": "path",
+        "name": "source_id",
+        "required": true,
+        "schema": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
       "Cursor": {
         "in": "query",
         "name": "cursor",
@@ -259,6 +277,301 @@
       }
     },
     "schemas": {
+      "AXFRDefinition": {
+        "additionalProperties": false,
+        "properties": {
+          "auto_ns": {
+            "default": false,
+            "type": "boolean"
+          },
+          "description": {
+            "maxLength": 1024,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "AXFRDelta": {
+        "properties": {
+          "add": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "remove": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "retained": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unmanaged": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "zone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone",
+          "add",
+          "remove",
+          "retained",
+          "unmanaged"
+        ],
+        "type": "object"
+      },
+      "AXFRFailure": {
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/AXFRProgress"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "AXFRGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "auto_ns": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ResourceID"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "sources",
+          "auto_ns",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "AXFRGroupPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AXFRGroup"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "$ref": "#/components/schemas/NullableString"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "AXFRMode": {
+        "$ref": "#/components/schemas/TSIGModeSwitch"
+      },
+      "AXFRProgress": {
+        "properties": {
+          "applied": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "failed": {
+            "type": "string"
+          },
+          "unattempted": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unchanged": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unknown": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "applied",
+          "unchanged",
+          "unattempted"
+        ],
+        "type": "object"
+      },
+      "AXFRReport": {
+        "properties": {
+          "next_cursor": {
+            "$ref": "#/components/schemas/NullableString"
+          },
+          "preview_id": {
+            "type": "string"
+          },
+          "zones": {
+            "items": {
+              "$ref": "#/components/schemas/AXFRDelta"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "zones",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "AXFRSource": {
+        "properties": {
+          "groups": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "remove_id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "present",
+              "missing",
+              "obsolete"
+            ],
+            "type": "string"
+          },
+          "unmanaged": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "groups",
+          "unmanaged",
+          "status"
+        ],
+        "type": "object"
+      },
+      "AXFRUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/AXFRDefinition"
+          },
+          "preview_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "definition",
+          "preview_id"
+        ],
+        "type": "object"
+      },
+      "AXFRUsage": {
+        "properties": {
+          "next_cursor": {
+            "$ref": "#/components/schemas/NullableString"
+          },
+          "zones": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "zones",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "AXFRZone": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/AXFRGroup"
+            },
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/AXFRSource"
+            },
+            "type": "array"
+          },
+          "zone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone",
+          "groups",
+          "sources"
+        ],
+        "type": "object"
+      },
       "AuditEvent": {
         "additionalProperties": false,
         "properties": {
@@ -2765,6 +3078,69 @@
         "x-dans-access-class": "operator-only"
       }
     },
+    "/dans/axfr-mode": {
+      "get": {
+        "operationId": "getAXFRMode",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AXFRMode"
+                }
+              }
+            },
+            "description": "AXFR mode."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      }
+    },
+    "/dans/axfr-mode/disable": {
+      "post": {
+        "operationId": "disableAXFRMode",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AXFRMode"
+                }
+              }
+            },
+            "description": "AXFR mode."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      }
+    },
+    "/dans/axfr-mode/enable": {
+      "post": {
+        "operationId": "enableAXFRMode",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AXFRMode"
+                }
+              }
+            },
+            "description": "AXFR mode."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      }
+    },
     "/dans/delegations": {
       "get": {
         "operationId": "listDelegations",
@@ -3698,6 +4074,305 @@
         }
       ]
     },
+    "/dans/servers/{server_id}/axfr-groups": {
+      "get": {
+        "operationId": "listAXFRGroups",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/AXFRCursor"
+          },
+          {
+            "in": "query",
+            "name": "name_prefix",
+            "schema": {
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AXFRGroupPage"
+                }
+              }
+            },
+            "description": "AXFR group page."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        }
+      ],
+      "post": {
+        "operationId": "createAXFRGroup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AXFRDefinition"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AXFRGroup"
+                }
+              }
+            },
+            "description": "AXFR group."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      }
+    },
+    "/dans/servers/{server_id}/axfr-groups/drift": {
+      "get": {
+        "operationId": "getAXFRDrift",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AXFRReport"
+                }
+              }
+            },
+            "description": "AXFR report."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        }
+      ]
+    },
+    "/dans/servers/{server_id}/axfr-groups/resync": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        }
+      ],
+      "post": {
+        "operationId": "resyncAXFRGroups",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AXFRProgress"
+                }
+              }
+            },
+            "description": "AXFR progress."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AXFRFailure"
+                }
+              }
+            },
+            "description": "Operation failed. Progress is included when propagation started."
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      }
+    },
+    "/dans/servers/{server_id}/axfr-groups/{group_id}": {
+      "delete": {
+        "operationId": "deleteAXFRGroup",
+        "responses": {
+          "204": {
+            "description": "The unattached group was deleted."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      },
+      "get": {
+        "operationId": "getAXFRGroup",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AXFRGroup"
+                }
+              }
+            },
+            "description": "AXFR group."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        },
+        {
+          "$ref": "#/components/parameters/GroupID"
+        }
+      ],
+      "put": {
+        "operationId": "updateAXFRGroup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AXFRUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AXFRProgress"
+                }
+              }
+            },
+            "description": "AXFR progress."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AXFRFailure"
+                }
+              }
+            },
+            "description": "Operation failed. Progress is included when propagation started."
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      }
+    },
+    "/dans/servers/{server_id}/axfr-groups/{group_id}/preview": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        },
+        {
+          "$ref": "#/components/parameters/GroupID"
+        }
+      ],
+      "post": {
+        "operationId": "previewAXFRGroup",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AXFRDefinition"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AXFRReport"
+                }
+              }
+            },
+            "description": "AXFR report."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      }
+    },
+    "/dans/servers/{server_id}/axfr-groups/{group_id}/usage": {
+      "get": {
+        "operationId": "getAXFRGroupUsage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/AXFRCursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AXFRUsage"
+                }
+              }
+            },
+            "description": "AXFR usage."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        },
+        {
+          "$ref": "#/components/parameters/GroupID"
+        }
+      ]
+    },
     "/dans/servers/{server_id}/tsig-keys": {
       "get": {
         "description": "Lists managed keys merged with the keys present only in PowerDNS, marked managed or unmanaged, in key ID order. No secret is returned. Returns 409 while managed TSIG mode is off.",
@@ -4092,6 +4767,183 @@
         },
         {
           "$ref": "#/components/parameters/TSIGKeyID"
+        }
+      ]
+    },
+    "/dans/servers/{server_id}/zones/{zone_id}/axfr-sources": {
+      "get": {
+        "operationId": "listZoneAXFRSources",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AXFRZone"
+                }
+              }
+            },
+            "description": "AXFR zone."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        },
+        {
+          "$ref": "#/components/parameters/TransferZoneID"
+        }
+      ]
+    },
+    "/dans/servers/{server_id}/zones/{zone_id}/axfr-sources/drift": {
+      "get": {
+        "operationId": "getZoneAXFRDrift",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AXFRReport"
+                }
+              }
+            },
+            "description": "AXFR report."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        },
+        {
+          "$ref": "#/components/parameters/TransferZoneID"
+        }
+      ]
+    },
+    "/dans/servers/{server_id}/zones/{zone_id}/axfr-sources/groups/{group_id}": {
+      "delete": {
+        "operationId": "detachZoneAXFRGroup",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AXFRZone"
+                }
+              }
+            },
+            "description": "AXFR zone."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        },
+        {
+          "$ref": "#/components/parameters/TransferZoneID"
+        },
+        {
+          "$ref": "#/components/parameters/GroupID"
+        }
+      ],
+      "put": {
+        "operationId": "attachZoneAXFRGroup",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AXFRZone"
+                }
+              }
+            },
+            "description": "AXFR zone."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      }
+    },
+    "/dans/servers/{server_id}/zones/{zone_id}/axfr-sources/resync": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        },
+        {
+          "$ref": "#/components/parameters/TransferZoneID"
+        }
+      ],
+      "post": {
+        "operationId": "resyncZoneAXFRSources",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AXFRProgress"
+                }
+              }
+            },
+            "description": "AXFR progress."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AXFRFailure"
+                }
+              }
+            },
+            "description": "Operation failed. Progress is included when propagation started."
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      }
+    },
+    "/dans/servers/{server_id}/zones/{zone_id}/axfr-sources/unmanaged/{source_id}": {
+      "delete": {
+        "operationId": "removeUnmanagedAXFRSource",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AXFRZone"
+                }
+              }
+            },
+            "description": "AXFR zone."
+          },
+          "default": {
+            "$ref": "#/components/responses/DansError"
+          }
+        },
+        "x-dans-access-class": "operator-only"
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TSIGServerID"
+        },
+        {
+          "$ref": "#/components/parameters/TransferZoneID"
+        },
+        {
+          "$ref": "#/components/parameters/AXFRSourceID"
         }
       ]
     },

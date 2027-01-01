@@ -523,8 +523,12 @@ func (h *TSIGHandler) scanReferences(ctx context.Context, name string) ([]api.TS
 // listCurrentZones lists every zone PowerDNS serves; each has an ID and a
 // name.
 func (h *TSIGHandler) listCurrentZones(ctx context.Context) ([]api.Zone, error) {
+	return listTransferZones(ctx, h.upstream)
+}
+
+func listTransferZones(ctx context.Context, upstreamClient *upstream.Client) ([]api.Zone, error) {
 	withoutDNSSEC := false
-	status, body, err := h.fetch(ctx, maxTSIGListBytes, func(client api.ClientInterface) (*http.Response, error) {
+	status, body, err := fetchTransfer(ctx, upstreamClient, maxTSIGListBytes, func(client api.ClientInterface) (*http.Response, error) {
 		return client.ListZones(ctx, powerDNSServerID, &api.ListZonesParams{Dnssec: &withoutDNSSEC})
 	})
 	if err != nil {
@@ -554,8 +558,12 @@ func incompleteScan(cause error) error {
 }
 
 func (h *TSIGHandler) readTransferValues(ctx context.Context, zoneID string) ([]string, error) {
-	status, body, err := h.fetch(ctx, upstream.MaxProbeBytes, func(client api.ClientInterface) (*http.Response, error) {
-		return client.GetMetadata(ctx, powerDNSServerID, api.ZoneId(zoneID), transferKeyMetadataKind)
+	return readTransferMetadata(ctx, h.upstream, zoneID, transferKeyMetadataKind)
+}
+
+func readTransferMetadata(ctx context.Context, upstreamClient *upstream.Client, zoneID, kind string) ([]string, error) {
+	status, body, err := fetchTransfer(ctx, upstreamClient, upstream.MaxProbeBytes, func(client api.ClientInterface) (*http.Response, error) {
+		return client.GetMetadata(ctx, powerDNSServerID, api.ZoneId(zoneID), kind)
 	})
 	if err != nil {
 		return nil, err
@@ -568,15 +576,14 @@ func (h *TSIGHandler) readTransferValues(ctx context.Context, zoneID string) ([]
 		return nil, httpapi.NewError(httpapi.KindBadGateway, fmt.Errorf("PowerDNS metadata read status %d", status))
 	}
 	// PowerDNS answers with the requested kind and an array of strings, empty
-	// when the zone has no values; anything else is not a reading of
-	// TSIG-ALLOW-AXFR. Values decode as pointers because a null element would
+	// when the zone has no values; anything else is not a valid metadata response. Values decode as pointers because a null element would
 	// otherwise become "", which names no key.
 	var metadata struct {
 		Kind     *string    `json:"kind"`
 		Metadata *[]*string `json:"metadata"`
 	}
 	invalid := httpapi.NewError(httpapi.KindBadGateway, errors.New("PowerDNS metadata response is invalid"))
-	if err := json.Unmarshal(body, &metadata); err != nil || metadata.Kind == nil || !strings.EqualFold(*metadata.Kind, transferKeyMetadataKind) || metadata.Metadata == nil {
+	if err := json.Unmarshal(body, &metadata); err != nil || metadata.Kind == nil || !strings.EqualFold(*metadata.Kind, kind) || metadata.Metadata == nil {
 		return nil, invalid
 	}
 	values := make([]string, len(*metadata.Metadata))

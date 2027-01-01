@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   request,
+  sourcesAPI,
   APIError,
   queryPath,
   tsigKeysPath,
@@ -21,6 +22,50 @@ import {
   getZoneTransferKeyDrift,
   resyncZoneTransferKeys,
 } from "./api.ts";
+
+test("AXFR client distinguishes refused changes from uncertain outcomes", async () => {
+  const original = globalThis.fetch;
+  const calls: string[] = [];
+  let status = 503;
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    return Response.json(
+      { error: "unavailable", errors: ["check drift"] },
+      { status },
+    );
+  };
+  const isFailure = (uncertain: boolean) => (e: unknown) =>
+    e instanceof APIError &&
+    e.status === status &&
+    e.uncertain === uncertain &&
+    e.message.includes("check drift");
+  try {
+    await assert.rejects(
+      sourcesAPI.attach("one=5F.", "example/group"),
+      isFailure(false),
+    );
+    await assert.rejects(sourcesAPI.switchMode(true), isFailure(true));
+    status = 502;
+    await assert.rejects(
+      sourcesAPI.detach("one=5F.", "example/group"),
+      isFailure(false),
+    );
+    status = 504;
+    await assert.rejects(
+      sourcesAPI.remove("one=5F.", "entry?"),
+      isFailure(true),
+    );
+    const base = "/api/v1/dans/servers/localhost/zones/one%3D5F./axfr-sources";
+    assert.deepEqual(calls, [
+      base + "/groups/example%2Fgroup",
+      "/api/v1/dans/axfr-mode/enable",
+      base + "/groups/example%2Fgroup",
+      base + "/unmanaged/entry%3F",
+    ]);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
 
 test("TSIG list paths carry the encoded name prefix and cursor", () => {
   const page = (name_prefix: string, cursor: string) =>

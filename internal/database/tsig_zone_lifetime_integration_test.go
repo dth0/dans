@@ -5,6 +5,7 @@ package database
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,7 +27,17 @@ func TestStoreZoneLifetimeForgetsTransferKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	group, err := New(conn).CreateAXFRGroup(t.Context(), CreateAXFRGroupParams{ID: key.ID, Upstream: "primary", Name: "group", Sources: []string{}, AutoNS: true, CreatedByIdentityID: operator.IdentityID})
+	if err != nil {
+		t.Fatal(err)
+	}
 	attach := func(zone string) {
+		if _, err := New(conn).AttachAXFRGroup(t.Context(), AttachAXFRGroupParams{1, "primary", zone, group.ID, operator.IdentityID}); err != nil {
+			t.Fatal(err)
+		}
+		if err := New(conn).OwnAXFRSource(t.Context(), OwnAXFRSourceParams{1, "primary", zone, "AUTO-NS", "AUTO-NS"}); err != nil {
+			t.Fatal(err)
+		}
 		t.Helper()
 		if err := store.RecordTSIGManagedAttachment(t.Context(), operator, key, zone); err != nil {
 			t.Fatalf("RecordTSIGManagedAttachment(%s) error = %v", zone, err)
@@ -41,6 +52,10 @@ func TestStoreZoneLifetimeForgetsTransferKeys(t *testing.T) {
 		var zones []string
 		for _, row := range rows {
 			zones = append(zones, row.ZoneName)
+		}
+		sources, err := New(conn).ListAXFRZones(t.Context(), ListAXFRZonesParams{1, "primary"})
+		if err != nil || !slices.Equal(sources, zones) {
+			t.Fatalf("AXFR zones = %v, %v; TSIG zones = %v", sources, err, zones)
 		}
 		return strings.Join(zones, ",")
 	}
@@ -290,6 +305,9 @@ func TestStoreZoneLifetimeTreatsNamesLiterally(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, zone := range []string{".", "my_zone.literal.test.", "my=5fzone.literal.test."} {
+		if err := New(conn).OwnAXFRSource(t.Context(), OwnAXFRSourceParams{1, "primary", zone, "AUTO-NS", "AUTO-NS"}); err != nil {
+			t.Fatal(err)
+		}
 		if err := store.RecordTSIGManagedAttachment(t.Context(), operator, key, zone); err != nil {
 			t.Fatalf("RecordTSIGManagedAttachment(%s) error = %v", zone, err)
 		}
@@ -303,6 +321,10 @@ func TestStoreZoneLifetimeTreatsNamesLiterally(t *testing.T) {
 		var zones []string
 		for _, row := range rows {
 			zones = append(zones, row.ZoneName)
+		}
+		sources, err := New(conn).ListAXFRZones(t.Context(), ListAXFRZonesParams{1, "primary"})
+		if err != nil || !slices.Equal(sources, zones) {
+			t.Fatalf("AXFR zones = %v, %v; TSIG zones = %v", sources, err, zones)
 		}
 		return strings.Join(zones, ",")
 	}

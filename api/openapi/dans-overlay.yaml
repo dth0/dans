@@ -2308,3 +2308,372 @@ actions:
                 maxItems: 1
                 items: {$ref: "#/components/schemas/TSIGDriftItem"}
               error: {$ref: "#/components/schemas/NullableString"}
+
+  - target: "$"
+    description: Manage independent AXFR source groups and their zone contributions.
+    update:
+      paths:
+        "/dans/axfr-mode":
+          get:
+            operationId: getAXFRMode
+            x-dans-access-class: operator-only
+            responses:
+              "200":
+                description: AXFR mode.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/AXFRMode"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/axfr-mode/enable":
+          post:
+            operationId: enableAXFRMode
+            x-dans-access-class: operator-only
+            responses:
+              "200":
+                description: AXFR mode.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/AXFRMode"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/axfr-mode/disable":
+          post:
+            operationId: disableAXFRMode
+            x-dans-access-class: operator-only
+            responses:
+              "200":
+                description: AXFR mode.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/AXFRMode"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/servers/{server_id}/axfr-groups":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+          get:
+            operationId: listAXFRGroups
+            x-dans-access-class: operator-only
+            parameters:
+            - $ref: "#/components/parameters/Limit"
+            - $ref: "#/components/parameters/AXFRCursor"
+            - {name: name_prefix, in: query, schema: {type: string, maxLength: 255}}
+            responses:
+              "200":
+                description: AXFR group page.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/AXFRGroupPage"}
+              default: {$ref: "#/components/responses/DansError"}
+          post:
+            operationId: createAXFRGroup
+            x-dans-access-class: operator-only
+            requestBody:
+              required: true
+              content:
+                application/json:
+                  schema: {$ref: "#/components/schemas/AXFRDefinition"}
+            responses:
+              "201":
+                description: AXFR group.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/AXFRGroup"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/servers/{server_id}/axfr-groups/{group_id}":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+            - $ref: "#/components/parameters/GroupID"
+          get:
+            operationId: getAXFRGroup
+            x-dans-access-class: operator-only
+            responses:
+              "200":
+                description: AXFR group.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/AXFRGroup"}
+              default: {$ref: "#/components/responses/DansError"}
+          put:
+            operationId: updateAXFRGroup
+            x-dans-access-class: operator-only
+            requestBody:
+              required: true
+              content:
+                application/json:
+                  schema: {$ref: "#/components/schemas/AXFRUpdate"}
+            responses:
+              "200":
+                description: AXFR progress.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/AXFRProgress"}
+              default:
+                description: Operation failed. Progress is included when propagation started.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/AXFRFailure"}
+          delete:
+            operationId: deleteAXFRGroup
+            x-dans-access-class: operator-only
+            responses:
+              "204":
+                description: The unattached group was deleted.
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/servers/{server_id}/axfr-groups/{group_id}/usage":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+            - $ref: "#/components/parameters/GroupID"
+          get:
+            operationId: getAXFRGroupUsage
+            x-dans-access-class: operator-only
+            parameters:
+            - $ref: "#/components/parameters/Limit"
+            - $ref: "#/components/parameters/AXFRCursor"
+            responses:
+              "200":
+                description: AXFR usage.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/AXFRUsage"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/servers/{server_id}/axfr-groups/{group_id}/preview":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+            - $ref: "#/components/parameters/GroupID"
+          post:
+            operationId: previewAXFRGroup
+            x-dans-access-class: operator-only
+            parameters:
+            - $ref: "#/components/parameters/Limit"
+            - $ref: "#/components/parameters/Cursor"
+            requestBody:
+              required: true
+              content:
+                application/json:
+                  schema: {$ref: "#/components/schemas/AXFRDefinition"}
+            responses:
+              "200":
+                description: AXFR report.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/AXFRReport"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/servers/{server_id}/axfr-groups/drift":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+          get:
+            operationId: getAXFRDrift
+            x-dans-access-class: operator-only
+            parameters:
+            - $ref: "#/components/parameters/Limit"
+            - $ref: "#/components/parameters/Cursor"
+            responses:
+              "200":
+                description: AXFR report.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/AXFRReport"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/servers/{server_id}/axfr-groups/resync":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+          post:
+            operationId: resyncAXFRGroups
+            x-dans-access-class: operator-only
+            responses:
+              "200":
+                description: AXFR progress.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/AXFRProgress"}
+              default:
+                description: Operation failed. Progress is included when propagation started.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/AXFRFailure"}
+        "/dans/servers/{server_id}/zones/{zone_id}/axfr-sources":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+            - $ref: "#/components/parameters/TransferZoneID"
+          get:
+            operationId: listZoneAXFRSources
+            x-dans-access-class: operator-only
+            responses:
+              "200":
+                description: AXFR zone.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/AXFRZone"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/servers/{server_id}/zones/{zone_id}/axfr-sources/groups/{group_id}":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+            - $ref: "#/components/parameters/TransferZoneID"
+            - $ref: "#/components/parameters/GroupID"
+          put:
+            operationId: attachZoneAXFRGroup
+            x-dans-access-class: operator-only
+            responses:
+              "200":
+                description: AXFR zone.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/AXFRZone"}
+              default: {$ref: "#/components/responses/DansError"}
+          delete:
+            operationId: detachZoneAXFRGroup
+            x-dans-access-class: operator-only
+            responses:
+              "200":
+                description: AXFR zone.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/AXFRZone"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/servers/{server_id}/zones/{zone_id}/axfr-sources/unmanaged/{source_id}":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+            - $ref: "#/components/parameters/TransferZoneID"
+            - $ref: "#/components/parameters/AXFRSourceID"
+          delete:
+            operationId: removeUnmanagedAXFRSource
+            x-dans-access-class: operator-only
+            responses:
+              "200":
+                description: AXFR zone.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/AXFRZone"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/servers/{server_id}/zones/{zone_id}/axfr-sources/drift":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+            - $ref: "#/components/parameters/TransferZoneID"
+          get:
+            operationId: getZoneAXFRDrift
+            x-dans-access-class: operator-only
+            responses:
+              "200":
+                description: AXFR report.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/AXFRReport"}
+              default: {$ref: "#/components/responses/DansError"}
+        "/dans/servers/{server_id}/zones/{zone_id}/axfr-sources/resync":
+          parameters:
+            - $ref: "#/components/parameters/TSIGServerID"
+            - $ref: "#/components/parameters/TransferZoneID"
+          post:
+            operationId: resyncZoneAXFRSources
+            x-dans-access-class: operator-only
+            responses:
+              "200":
+                description: AXFR progress.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/AXFRProgress"}
+              default:
+                description: Operation failed. Progress is included when propagation started.
+                content:
+                  application/json:
+                    schema: {$ref: "#/components/schemas/AXFRFailure"}
+      components:
+        parameters:
+          AXFRCursor:
+            name: cursor
+            in: query
+            schema: {type: string, maxLength: 2048}
+          AXFRSourceID:
+            name: source_id
+            in: path
+            required: true
+            schema: {type: string, minLength: 1, maxLength: 128}
+        schemas:
+          AXFRMode:
+            $ref: "#/components/schemas/TSIGModeSwitch"
+          AXFRDefinition:
+            type: object
+            additionalProperties: false
+            required: [name]
+            properties:
+              name: {type: string, minLength: 1, maxLength: 255}
+              description: {type: string, maxLength: 1024}
+              sources: {type: array, items: {type: string, minLength: 1}}
+              auto_ns: {type: boolean, default: false}
+          AXFRUpdate:
+            type: object
+            additionalProperties: false
+            required: [definition, preview_id]
+            properties:
+              definition: {$ref: "#/components/schemas/AXFRDefinition"}
+              preview_id: {type: string, minLength: 1, maxLength: 128}
+          AXFRGroup:
+            type: object
+            additionalProperties: false
+            required: [id, name, description, sources, auto_ns, revision]
+            properties:
+              id: {$ref: "#/components/schemas/ResourceID"}
+              name: {type: string}
+              description: {type: string}
+              sources: {type: array, items: {type: string}}
+              auto_ns: {type: boolean}
+              revision: {type: integer, format: int64}
+          AXFRGroupPage:
+            type: object
+            required: [items, next_cursor]
+            properties:
+              items: {type: array, items: {$ref: "#/components/schemas/AXFRGroup"}}
+              next_cursor: {$ref: "#/components/schemas/NullableString"}
+          AXFRUsage:
+            type: object
+            required: [zones, next_cursor]
+            properties:
+              zones: {type: array, items: {type: string}}
+              next_cursor: {$ref: "#/components/schemas/NullableString"}
+          AXFRSource:
+            type: object
+            required: [value, groups, unmanaged, status]
+            properties:
+              value: {type: string}
+              groups: {type: array, items: {type: string}}
+              unmanaged: {type: boolean}
+              remove_id: {type: string}
+              status: {type: string, enum: [present, missing, obsolete]}
+          AXFRZone:
+            type: object
+            required: [zone, groups, sources]
+            properties:
+              zone: {type: string}
+              groups: {type: array, items: {$ref: "#/components/schemas/AXFRGroup"}}
+              sources: {type: array, items: {$ref: "#/components/schemas/AXFRSource"}}
+          AXFRDelta:
+            type: object
+            required: [zone, add, remove, retained, unmanaged]
+            properties:
+              zone: {type: string}
+              add: {type: array, items: {type: string}}
+              remove: {type: array, items: {type: string}}
+              retained: {type: array, items: {type: string}}
+              unmanaged: {type: array, items: {type: string}}
+          AXFRReport:
+            type: object
+            required: [zones, next_cursor]
+            properties:
+              zones: {type: array, items: {$ref: "#/components/schemas/AXFRDelta"}}
+              preview_id: {type: string}
+              next_cursor: {$ref: "#/components/schemas/NullableString"}
+          AXFRProgress:
+            type: object
+            required: [applied, unchanged, unattempted]
+            properties:
+              applied: {type: array, items: {type: string}}
+              unchanged: {type: array, items: {type: string}}
+              unattempted: {type: array, items: {type: string}}
+              failed: {type: string}
+              unknown: {type: string}
+          AXFRFailure:
+            type: object
+            required: [error]
+            properties:
+              error: {type: string}
+              errors: {type: array, items: {type: string}}
+              progress: {$ref: "#/components/schemas/AXFRProgress"}

@@ -37,6 +37,20 @@ func forgetZoneTransferKeys(ctx context.Context, q *Queries, actor Actor, upstre
 		if err := q.LockTSIGZoneForTransaction(ctx, int64(TSIGZoneLock(upstream, name))); err != nil {
 			return 0, fmt.Errorf("lock zone transfer keys: %w", err)
 		}
+		links, err := q.ForgetAXFRAttachments(ctx, ForgetAXFRAttachmentsParams{Upstream: upstream, ZoneName: name})
+		if err != nil {
+			return 0, fmt.Errorf("forget AXFR attachments: %w", err)
+		}
+		sources, err := q.ForgetAXFROwnership(ctx, ForgetAXFROwnershipParams{Upstream: upstream, ZoneName: name})
+		if err != nil {
+			return 0, fmt.Errorf("forget AXFR ownership: %w", err)
+		}
+		if links+sources > 0 {
+			if err := recordManagementAudit(ctx, q, actor, "dans.axfr_source.forget", "powerdns_zone", upstream+":"+name,
+				map[string]any{"reason": reason, "attachment_count": links, "source_count": sources}); err != nil {
+				return 0, err
+			}
+		}
 		removed, err := q.DeleteTSIGManagedAttachmentsForZone(ctx, DeleteTSIGManagedAttachmentsForZoneParams{Upstream: upstream, ZoneName: name})
 		if err != nil {
 			return 0, fmt.Errorf("forget zone transfer keys: %w", mapStoreError(err))

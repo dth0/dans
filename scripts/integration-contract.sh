@@ -37,6 +37,10 @@ grep -Fq '>>"$work/runtime.log"' "$harness" || fail 'replaced containers are omi
 grep -Fq 'postgres:16.14' "$harness" || fail "PostgreSQL 16.14 is not pinned"
 grep -Fq 'postgres:18.4' "$harness" || fail "PostgreSQL 18.4 is not pinned"
 grep -Fq 'powerdns/pdns-auth-51:5.1.3' "$compose" || fail "PowerDNS 5.1.3 is not pinned"
+grep -Fq 'saxfr "$axfr_ip" 53 "$forward_zone_id"' "$harness" || fail 'missing controlled unsigned transfer client'
+grep -Fq 'assert_unsigned_axfr refused' "$harness" || fail 'missing unsigned transfer revocation'
+grep -Fq 'assert_unsigned_axfr allowed' "$harness" || fail 'missing unsigned transfer grant'
+grep -Fq 'source ownership did not survive paired restore' "$harness" || fail 'missing restored AXFR ownership check'
 grep -Fq 'internal: true' "$compose" || fail "the dependency network is not isolated"
 grep -Fq 'networks: [control, client, ingress]' "$compose" || fail "DANS lacks a dedicated host-ingress network"
 grep -Fq 'ingress:' "$compose" || fail "the host-ingress network is missing"

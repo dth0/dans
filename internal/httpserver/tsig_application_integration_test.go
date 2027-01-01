@@ -66,10 +66,15 @@ func fakeUpstream(t *testing.T, fake *fakePowerDNS) *upstream.Client {
 // managed TSIG mode allowed.
 func newTSIGApplication(t *testing.T, pool *pgxpool.Pool, client *upstream.Client, logs io.Writer) *httptest.Server {
 	t.Helper()
+	return newTransferApplication(t, pool, client, logs, true)
+}
+
+func newTransferApplication(t *testing.T, pool *pgxpool.Pool, client *upstream.Client, logs io.Writer, gate bool) *httptest.Server {
+	t.Helper()
 	store := database.NewStore(pool)
 	operations, err := NewDANSOperations(GeneratedConfig{
 		Store: store, Upstream: client, UpstreamID: "default", MutationTimeout: 5 * time.Second,
-		AuditFailures: &recordingAuditFailureReporter{}, FeatureModeAllowed: true,
+		AuditFailures: &recordingAuditFailureReporter{}, FeatureModeAllowed: gate,
 	})
 	if err != nil {
 		t.Fatal(err)

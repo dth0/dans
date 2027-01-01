@@ -136,6 +136,15 @@ async function fixture(
       return reply([{ id: "one.", name: "one.", kind: "Native" }]);
     if (path.endsWith("/rrsets"))
       return reply({ items: [], next_cursor: null, state: "ready" });
+    if (path === "/dans/axfr-mode" && method === "GET")
+      return reply({
+        mode: "off",
+        epoch: 0,
+        enable_allowed: false,
+        changed: false,
+        changed_at: null,
+        changed_by: null,
+      });
     if (path === "/dans/tsig-mode")
       return options.modeFailing
         ? reply({ error: "service unavailable" }, 503)
@@ -384,7 +393,7 @@ test("with the mode off, TSIG views are disabled until an operator enables the m
   ]);
 });
 
-test("enabling refused by configuration says the deployment does not allow the mode", async ({
+test("configuration disables the TSIG enable button before confirmation", async ({
   page,
 }) => {
   const requests = await fixture(page, { mode: "off", gateAllowed: false });
@@ -393,24 +402,36 @@ test("enabling refused by configuration says the deployment does not allow the m
       /This instance's configuration does not allow enabling feature modes such as managed TSIG mode \(feature_mode_allowed\)/,
     ),
   ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Enable managed TSIG mode", exact: true }),
+  ).toBeDisabled();
+  expect(mutations(requests)).toHaveLength(0);
+});
+
+test("enabling reports a configuration refusal after the mode was loaded", async ({
+  page,
+}) => {
+  const options = { mode: "off" as const, gateAllowed: true };
+  const requests = await fixture(page, options);
   await page
     .getByRole("button", { name: "Enable managed TSIG mode", exact: true })
     .click();
+  options.gateAllowed = false;
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "Enable managed TSIG mode", exact: true })
     .click();
   await expect(
     page.getByText(
-      /The deployment configuration does not allow enabling feature modes such as managed TSIG mode\. A platform operator must set feature_mode_allowed/,
+      /This instance's configuration does not allow enabling feature modes such as managed TSIG mode\. A platform operator must set feature_mode_allowed/,
     ),
   ).toBeVisible();
   await expect(page.getByText(/Managed TSIG mode is off/)).toBeVisible();
   expect(mutations(requests)).toHaveLength(1);
 });
 
-test("disabling the mode hides the key list", async ({ page }) => {
-  const requests = await fixture(page);
+test("disabling the mode remains available when enabling is blocked", async ({ page }) => {
+  const requests = await fixture(page, { gateAllowed: false });
   await expect(page.getByText("alpha.", { exact: true })).toBeVisible();
   await page
     .getByRole("button", { name: "Disable managed TSIG mode", exact: true })
@@ -424,6 +445,9 @@ test("disabling the mode hides the key list", async ({ page }) => {
     page.getByText("Managed TSIG mode is disabled", { exact: true }),
   ).toBeVisible();
   await expect(page.getByText("alpha.", { exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Enable managed TSIG mode", exact: true }),
+  ).toBeDisabled();
   expect(mutations(requests).map((r) => r.path)).toEqual([
     "/dans/tsig-mode/disable",
   ]);
@@ -1155,6 +1179,32 @@ for (const mode of ["on", "off"] as const)
     ).toHaveLength(0);
   });
 
+test("retrying a failed TSIG read does not reopen confirmation", async ({
+  page,
+}) => {
+  const opts = { mode: "off" as const, rawSwitch: "", modeFailing: false };
+  const requests = await fixture(page, opts);
+  const enable = page.getByRole("button", {
+    name: "Enable managed TSIG mode",
+    exact: true,
+  });
+  await enable.click();
+  opts.modeFailing = true;
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Enable managed TSIG mode", exact: true })
+    .click();
+  const retry = page.getByRole("button", { name: "Retry loading" });
+  await expect(retry).toBeVisible();
+  opts.modeFailing = false;
+  await retry.click();
+  await expect(
+    page.getByText(/Managed TSIG mode is on · epoch 2/),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(mutations(requests)).toHaveLength(1);
+});
+
 test("a mode switch with an incomplete response reloads the mode instead of blanking the page", async ({
   page,
 }) => {
@@ -1216,7 +1266,7 @@ test("a zone shows a retryable error when the TSIG mode cannot be read", async (
     page.getByText(/Transfer keys are unavailable/),
   ).toBeVisible();
   options.modeFailing = false;
-  await page.getByRole("button", { name: "Retry loading", exact: true }).last().click();
+  await page.getByRole("button", { name: "Retry loading", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Transfer keys", exact: true }),
   ).toBeVisible();

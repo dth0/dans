@@ -13,8 +13,7 @@ import (
 	"github.com/ncode/dans/internal/httpapi"
 )
 
-// TSIGWriteRejectionRecorder audits PowerDNS-compatible TSIG writes refused
-// while the TSIG mode is on.
+// TSIGWriteRejectionRecorder audits compatible writes blocked by managed transfer modes.
 type TSIGWriteRejectionRecorder interface {
 	RecordTSIGWriteRejection(context.Context, database.Actor, database.TSIGWriteRejection) error
 }
@@ -24,26 +23,40 @@ const (
 	dansTransferKeysRoute = "/api/v1/dans/servers/localhost/zones/{zone_id}/transfer-keys/{tsig_key_id}"
 )
 
-// rejectManagedTSIGWrite refuses a PowerDNS-compatible TSIG write, without an
-// intent or an upstream request, when the request's authorization snapshot
-// has the TSIG mode on. It reports whether the request was refused. A lost
-// rejection audit is reported like any other lost terminal audit, and the
-// write is still refused.
 func (proxy *PowerDNSProxy) rejectManagedTSIGWrite(w http.ResponseWriter, request *http.Request, operation, targetKind, targetID, instead string) bool {
+	return proxy.rejectManagedWrite(w, request, database.TSIGWriteRejection{
+		Operation: operation, TargetKind: targetKind, TargetID: targetID,
+	}, "managed TSIG mode is on; "+instead)
+}
+
+func (proxy *PowerDNSProxy) rejectAXFRWrite(w http.ResponseWriter, request *http.Request, operation, zone string) bool {
+	return proxy.rejectManagedWrite(w, request, database.TSIGWriteRejection{
+		Operation: "powerdns.metadata." + operation, TargetKind: "powerdns_zone",
+		TargetID: proxy.UpstreamID + ":" + zone, AXFRSource: true,
+	}, "managed AXFR source mode is on; use /api/v1/dans/servers/localhost/zones/{zone_id}/axfr-sources")
+}
+
+// An audit failure must not allow a compatible write through a managed route.
+func (proxy *PowerDNSProxy) rejectManagedWrite(w http.ResponseWriter, request *http.Request, rejection database.TSIGWriteRejection, message string) bool {
 	actor, ok := ActorFromContext(request.Context())
-	if !ok || !actor.TSIGManaged {
+	if !ok {
 		return false
 	}
-	requestID := RequestIDFromContext(request.Context())
-	actor.RequestID = requestID
-	rejection := database.TSIGWriteRejection{Operation: operation, TargetKind: targetKind, TargetID: auditTargetID(targetID)}
+	managed := actor.TSIGManaged
+	if rejection.AXFRSource {
+		managed = actor.AXFRManaged
+	}
+	if !managed {
+		return false
+	}
+	actor.RequestID = RequestIDFromContext(request.Context())
+	rejection.TargetID = auditTargetID(rejection.TargetID)
 	if proxy.TSIGRejections == nil || proxy.TSIGRejections.RecordTSIGWriteRejection(request.Context(), actor, rejection) != nil {
 		if proxy.AuditFailures != nil {
 			proxy.AuditFailures.ReportAuditFailure()
 		}
 	}
-	httpapi.WriteError(w, requestID, httpapi.NewDetailedError(httpapi.KindConflict, database.ErrConflict,
-		"managed TSIG mode is on; "+instead))
+	httpapi.WriteError(w, actor.RequestID, httpapi.NewDetailedError(httpapi.KindConflict, database.ErrConflict, message))
 	return true
 }
 
@@ -99,10 +112,10 @@ func jsonMemberValues(body []byte, name string) []json.RawMessage {
 	return values
 }
 
-func namesTransferKeyKind(body []byte) bool {
+func namesMetadataKind(body []byte, expected string) bool {
 	for _, value := range jsonMemberValues(body, "kind") {
 		var kind string
-		if json.Unmarshal(value, &kind) == nil && strings.EqualFold(kind, transferKeyMetadataKind) {
+		if json.Unmarshal(value, &kind) == nil && strings.EqualFold(kind, expected) {
 			return true
 		}
 	}

@@ -3,7 +3,7 @@
 DANS uses separate PostgreSQL login roles:
 
 - The DDL role owns the DANS database and schema. Only offline `dans db migrate` maintenance uses it.
-- The runtime role is used by API instances and the bootstrap, recovery, and restore-finalization data-maintenance commands. It can read authorization state, perform the documented lifecycle writes, append audit events, remove direct group memberships, create/delete browser sessions, switch the TSIG mode, maintain managed TSIG keys and attachments, and maintain rebuildable browsing state. It cannot change the migration ledger, modify or delete audit events, hard-delete other durable resources, or create schema objects.
+- The runtime role is used by API instances and the bootstrap, recovery, and restore-finalization data-maintenance commands. It can read authorization state, perform the documented lifecycle writes, append audit events, remove direct group memberships, create/delete browser sessions, switch TSIG and AXFR source modes, maintain managed keys, source groups, attachments and ownership, and maintain rebuildable browsing state. It cannot change the migration ledger, modify or delete audit events, hard-delete other durable resources, or create schema objects.
 
 Create the database and schema with the DDL role as owner. Do not grant the runtime role membership in the DDL role, schema ownership, `CREATE` on the database/schema, or any PostgreSQL superuser capability. Revoke `PUBLIC` access according to the deployment's database policy.
 
@@ -30,5 +30,8 @@ TSIG state follows the deployment-wide TSIG mode ([ADR-0015](../adr/0015-store-t
 | `tsig_mode` | `SELECT`; `UPDATE` of `mode`, `epoch`, `changed_by_identity_id`, `changed_at` | One row created by the migration. The runtime role can neither insert nor delete it. |
 | `tsig_managed_keys` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` | Holds managed key names, algorithms, descriptions, and **plaintext TSIG secrets**. Updated in place on rotation and description changes; hard-deleted on key deletion and when a new epoch starts. |
 | `tsig_managed_attachments` | `SELECT`, `INSERT`, `DELETE` | Zone transfer-key attachments. Hard-deleted on detach and when a new epoch starts. |
+| `axfr_mode` | `SELECT`; `UPDATE` of `mode`, `epoch`, `changed_by_identity_id`, `changed_at` | Singleton independent of TSIG. |
+| `axfr_source_groups` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` | Reusable definitions survive a new mode period. |
+| `axfr_attachments`, `axfr_owned_sources` | `SELECT`, `INSERT`, `DELETE` | Zone links and owned entries, including pending removals. |
 
 Because `tsig_managed_keys` holds live transfer secrets once the mode has been turned on, and keeps them while it is off until the next turn-on deletes them, restrict who can read the runtime and DDL roles' data, database backups, and restore copies accordingly.

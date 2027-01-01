@@ -30,7 +30,7 @@ func NewDANSOperations(config GeneratedConfig) (DANSOperations, error) {
 	if config.Store == nil || config.Upstream == nil || config.UpstreamID == "" || config.MutationTimeout <= 0 || config.AuditFailures == nil {
 		return nil, errors.New("generated DANS handlers: missing dependency")
 	}
-	terminal := &strictRoot{}
+	terminal := &axfrHandler{StrictServerInterface: &strictRoot{}, config: config}
 	tsig, err := NewTSIGHandler(databaseTSIGStore{config.Store}, config.Upstream, config.UpstreamID, config.MutationTimeout, config.AuditFailures, config.FeatureModeAllowed, terminal)
 	if err != nil {
 		return nil, err

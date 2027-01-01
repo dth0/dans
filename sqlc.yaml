@@ -16,6 +16,8 @@ sql:
           - installation_metadata
         initialisms:
           - api
+          - axfr
+          - ns
           - dns
           - id
           - url

@@ -85,9 +85,28 @@ The console covers these management areas:
 
 Advanced PowerDNS administration, including DNSSEC key management, general metadata, inbound transfers, and server configuration, is a separate future slice. Existing DNSSEC switches in zone forms remain part of the first release.
 
+### Default layout for managed features
+
+Use [`ManagedFeaturePage`](../web/src/ManagedFeaturePage.tsx) for every new operator page with a deployment-wide feature mode. Follow [TSIG keys](../web/src/TSIGKeys.tsx) and [AXFR sources](../web/src/AXFRGroups.tsx) rather than building another mode panel.
+
+- Supply the page title, description, feature name, mode response, disabled guidance and confirmation text. Use `useFeatureMode(get, change)` for loading, retry and read-back after an uncertain switch. Keep the endpoint helpers in `web/src/api.ts`.
+- The panel shows the switch, state, epoch and last change when available. When `enable_allowed` is false, a gray **Enable** button and configuration notice explain the restriction. **Disable** remains available for an active mode.
+- While off, a separate banner explains what is unavailable and how to manage it instead. Put managed controls and their data loading inside the page's children so they mount only while on and reset when the epoch changes.
+- Test blocked and permitted enabling, confirmed disabling, and visibility of managed data in both states. Do not add mode controls to features that have no deployment-wide switch.
+
+### AXFR source groups
+
+Operators use **AXFR sources** to enable or disable source management independently of TSIG. Enabling requires `feature_mode_allowed`. Confirming either switch leaves PowerDNS metadata in place. Re-enabling keeps the definitions but clears attachments and ownership, so everything already present is unmanaged.
+
+Search groups by name prefix. Enter comma-separated IP addresses or networks, select **Include AUTO-NS**, or both. PowerDNS evaluates `AUTO-NS` against each zone's nameservers. **Usage** lists attached zones. Detach them before deleting the group. **Preview changes** shows additions, removals, retained overlaps and unmanaged entries for each attached zone. Review all pages before **Confirm and apply**. A stale preview requires a new review and confirmation.
+
+On a zone, **Attach source group** searches the full paginated collection. **Save attachment** applies the selected group. The table shows contributions and missing or obsolete entries. Resolve managed drift before changing attachments, unless the only drift is missing sources supplied solely by the group you want to detach. Detaching that group does not restore the missing sources. Detaching a group and removing an unmanaged contribution are separate confirmed actions. A source remains if another contribution requires it. TSIG and server-wide IP allowances can independently permit a transfer. After a partial resync or an uncertain change, the console reloads the zone without repeating the write. A saved attachment can still need explicit resync.
+
+If an update stops, inspect the applied, unchanged, failed or unknown, and unattempted zones. **Check AXFR drift** compares current state without making changes. An incomplete comparison is unknown. Confirm **Resync AXFR sources** to repair managed differences for this zone or, on the groups page, all managed zones. The console does not automatically retry writes.
+
 ### TSIG keys and outbound transfer access
 
-The **TSIG keys** page shows the deployment-wide managed TSIG mode with its epoch and last change, and a switch that requires confirmation. The enable confirmation explains that managed keys start empty and that PowerDNS-compatible TSIG writes will be rejected. If the answering instance's configuration does not allow enabling feature modes (`feature_mode_allowed`), the page says so before the switch, and a refused enable reports that the deployment configuration does not allow enabling feature modes such as managed TSIG mode. While the mode is off, the page shows that managed TSIG mode is disabled and lists no keys, and zone pages show no **Transfer keys** panel.
+The **TSIG keys** page shows the deployment-wide managed TSIG mode with its epoch and last change, and a switch that requires confirmation. The enable confirmation explains that managed keys start empty and that PowerDNS-compatible TSIG writes will be rejected. When `feature_mode_allowed` is off, **Enable managed TSIG mode** is disabled and the page explains why. Operators can still disable an active mode. If the configuration changes after the page loads, the confirmation dialog reports a refused enable. While the mode is off, the page shows that managed TSIG mode is disabled and lists no keys, and zone pages show no **Transfer keys** panel.
 
 While the mode is on, the key list marks each key **Managed** (stored by DANS) or **Unmanaged** (present only in PowerDNS). Operators can create a key with a supplied Base64 secret or a generated one, edit a managed key's description, rotate a managed key's secret, reveal it after an audited confirmation, and inspect live referencing zones. Unmanaged keys offer only usage and deletion. Creation, rotation, and reveal show a secret with Copy only in the current dialog; closing it or navigating away clears secret input and display state. Secrets are never stored in browser persistence, URLs, history state, or later metadata views. Rotation warns that secondaries lose transfer access until they receive the new secret, sends one request, and reloads the key list afterward.
 
